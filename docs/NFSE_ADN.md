@@ -15,6 +15,16 @@ e guarda o XML em Docs na competência da nota. Não emite nota e não manifesta
 5. Cada NFS-e vira `nota_fiscal_import` (origem `ADN`) e um XML em Docs. Evento de cancelamento
    (e101101, e105102, e105104, e305101) marca a nota como `CANCELADA`, e ela sai dos totais do radar.
 
+## Baixar os XMLs em ZIP (para o sistema contábil)
+
+- Na ficha do cliente, aba **Docs**, quadro da NFS-e: escolha a competência e clique em **Baixar XMLs de NFS-e**
+  (`GET /clientes/{id}/nfse-xml/zip?competencia=AAAA-MM`).
+- Na tela **Clientes**: **XMLs de NFS-e (todos os clientes)** baixa um ZIP com uma pasta por cliente
+  (`GET /nfse-xml/zip?competencia=AAAA-MM`), só com os clientes da alçada de quem baixa.
+- Dentro do ZIP: `prestadas/` (o cliente emitiu), `tomadas/` (o cliente contratou), `outras/` (intermediário)
+  e `canceladas/`. Entram as NFS-e do ADN e as importadas por upload que tenham o XML em Docs.
+- Exige `CLIENTES_VISUALIZAR` e alçada. Cada download com arquivos vai para o `audit_log`. Sem notas: resposta 204.
+
 ## Regras de consulta
 
 - Nota já conhecida (mesma chave) não é gravada de novo: a reentrega não duplica.

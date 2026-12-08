@@ -16,6 +16,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import ModalShell from '@/components/shared/ModalShell';
+import BaixarXmlsNfse from '@/components/clientes/BaixarXmlsNfse';
 import {
   ErroNfse,
   alterarBuscaNfse,
@@ -265,6 +266,16 @@ export default function NfseAdnPanel({ clienteId, onNotasAtualizadas }: Props) {
             )}
           </div>
         </>
+      )}
+
+      {status && (
+        <div className="space-y-1.5 border-t pt-3">
+          <p className="text-xs text-muted-foreground">
+            XMLs de NFS-e da competência em ZIP, separados em prestadas, tomadas e canceladas, para importar no sistema
+            contábil.
+          </p>
+          <BaixarXmlsNfse clienteId={clienteId} />
+        </div>
       )}
 
       {modalAberto && (

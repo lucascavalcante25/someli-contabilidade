@@ -16,6 +16,7 @@ import { maskCnpj } from '@/lib/masks';
 import ModalShell from '@/components/shared/ModalShell';
 import HintTooltip from '@/components/shared/HintTooltip';
 import ToggleValoresButton from '@/components/shared/ToggleValoresButton';
+import BaixarXmlsNfse from '@/components/clientes/BaixarXmlsNfse';
 import { useValoresVisibilidade } from '@/contexts/ValoresVisibilidadeContext';
 import { PAGE_SIZE } from '@/lib/constants';
 import { correspondeBusca } from '@/lib/buscaClientes';
@@ -624,6 +625,8 @@ export default function Clientes() {
           </button>
         </div>
       </div>
+
+      <BaixarXmlsNfse className="sm:justify-end" />
 
       {/* Search */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">

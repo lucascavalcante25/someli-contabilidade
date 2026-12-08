@@ -220,6 +220,17 @@ public class ClienteDocumentoService {
         return resource;
     }
 
+    /**
+     * Caminho do arquivo guardado, só se ele existe e está dentro da pasta de uploads.
+     * Sem autorização: quem chama já validou a alçada sobre o cliente dono do documento.
+     */
+    public java.util.Optional<Path> arquivoNoDisco(ClienteDocumento doc) {
+        if (doc == null || doc.getUrlArquivo() == null) return java.util.Optional.empty();
+        Path filePath = basePath.resolve(doc.getUrlArquivo()).normalize();
+        if (!filePath.startsWith(basePath) || !Files.isRegularFile(filePath)) return java.util.Optional.empty();
+        return java.util.Optional.of(filePath);
+    }
+
     public byte[] obterZipTodos(Long clienteId) throws IOException {
         List<ClienteDocumento> docs = listarPorCliente(clienteId);
         if (docs.isEmpty()) {
