@@ -17,6 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -219,5 +220,21 @@ class NfseXmlExportServiceTest {
         when(notaRepository.findNfseComArquivoPorClienteECompetencia(7L, "2026-11")).thenReturn(List.of());
         assertThat(service.doCliente(7L, "2026-11").itens()).isEmpty();
         verify(auditLogService, never()).registrar(anyString(), anyString(), anyString(), any(), anyString());
+    }
+
+    /**
+     * Bug de produção (09/12/2026): o download dava 500 porque o registro no audit_log era um INSERT
+     * dentro de @Transactional(readOnly = true), e o PostgreSQL recusa ("transação de leitura-apenas").
+     * Os mocks não pegam isso; o teste garante que os métodos que auditam não abrem transação só leitura.
+     */
+    @Test
+    void metodosQueAuditam_naoUsamTransacaoSoLeitura() throws NoSuchMethodException {
+        for (var metodo : List.of(
+                NfseXmlExportService.class.getMethod("doCliente", Long.class, String.class),
+                NfseXmlExportService.class.getMethod("daCompetencia", String.class))) {
+            Transactional tx = metodo.getAnnotation(Transactional.class);
+            assertThat(tx).as(metodo.getName()).isNotNull();
+            assertThat(tx.readOnly()).as(metodo.getName() + " grava no audit_log").isFalse();
+        }
     }
 }

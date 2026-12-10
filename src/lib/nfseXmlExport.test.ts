@@ -32,19 +32,23 @@ describe('baixarXmlsNfse', () => {
   });
 
   it('cliente: chama a rota do cliente e salva o ZIP', async () => {
-    apiFetchMock.mockResolvedValue(new Response(new Blob(['PK']), { status: 200 }));
+    apiFetchMock.mockResolvedValue(new Response('PK', { status: 200 }));
     const r = await baixarXmlsNfse({ clienteId: '7', competencia: '2026-11' }, salvar);
     expect(r).toBe('baixado');
     expect(apiFetchMock.mock.calls[0][0]).toMatch(/\/clientes\/7\/nfse-xml\/zip\?competencia=2026-11$/);
-    expect(salvar).toHaveBeenCalledWith(expect.any(Blob), 'nfse-cliente-7-2026-11.zip');
+    // O Blob do Response do Node não é o Blob global do jsdom: confere nome e conteúdo, não a classe.
+    expect(salvar).toHaveBeenCalledWith(expect.anything(), 'nfse-cliente-7-2026-11.zip');
+    expect(await (salvar.mock.calls[0][0] as Blob).text()).toBe('PK');
   });
 
   it('todos os clientes: rota geral', async () => {
-    apiFetchMock.mockResolvedValue(new Response(new Blob(['PK']), { status: 200 }));
+    apiFetchMock.mockResolvedValue(new Response('PK', { status: 200 }));
     await baixarXmlsNfse({ competencia: '2026-11' }, salvar);
     expect(apiFetchMock.mock.calls[0][0]).toMatch(/\/nfse-xml\/zip\?competencia=2026-11$/);
     expect(apiFetchMock.mock.calls[0][0]).not.toMatch(/clientes/);
-    expect(salvar).toHaveBeenCalledWith(expect.any(Blob), 'nfse-2026-11-clientes.zip');
+    // O Blob do Response do Node não é o Blob global do jsdom: confere nome e conteúdo, não a classe.
+    expect(salvar).toHaveBeenCalledWith(expect.anything(), 'nfse-2026-11-clientes.zip');
+    expect(await (salvar.mock.calls[0][0] as Blob).text()).toBe('PK');
   });
 
   it('204: nada para baixar', async () => {

@@ -53,7 +53,8 @@ public class NfseXmlExportService {
         this.auditLogService = auditLogService;
     }
 
-    @Transactional(readOnly = true)
+    // Não é readOnly: grava no audit_log, e o PostgreSQL recusa INSERT em transação só leitura.
+    @Transactional
     public Exportacao doCliente(Long clienteId, String competencia) {
         authorizationService.requireCompanyAccess(clienteId);
         authorizationService.requirePermission(PermissaoCodigo.CLIENTES_VISUALIZAR);
@@ -71,7 +72,7 @@ public class NfseXmlExportService {
     }
 
     /** Todos os clientes da alçada do usuário, uma pasta por cliente. */
-    @Transactional(readOnly = true)
+    @Transactional // grava no audit_log: não pode ser readOnly
     public Exportacao daCompetencia(String competencia) {
         authorizationService.requirePermission(PermissaoCodigo.CLIENTES_VISUALIZAR);
         validarCompetencia(competencia);
