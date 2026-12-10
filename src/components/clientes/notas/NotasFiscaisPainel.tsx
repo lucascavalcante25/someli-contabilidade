@@ -172,7 +172,7 @@ export default function NotasFiscaisPainel({ clienteId, extrasTopo, titulo }: Pr
         <div className="min-w-0">{titulo}</div>
         <div className="flex shrink-0 items-center gap-1">
           {podeBuscar && (
-            <Button size="sm" onClick={() => void buscarNovas()} disabled={buscando}>
+            <Button size="sm" onClick={() => void buscarNovas()} disabled={buscando} title="Traz as notas novas de todos os meses de uma vez">
               {buscando ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
               <span className="hidden sm:inline">{buscando ? 'Buscando…' : 'Buscar novas notas'}</span>
               <span className="sm:hidden">Buscar</span>

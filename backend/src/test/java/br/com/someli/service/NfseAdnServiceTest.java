@@ -282,6 +282,19 @@ class NfseAdnServiceTest {
     }
 
     @Test
+    void sincronizarAgora_logoAposBuscaEmDia_naoEErro_explicaQueTodosOsMesesJaVieram() {
+        comCertificado();
+        NfseSyncEstado e = comEstado(agora.minusMinutes(2));
+        e.setUltimoStatus("EM_DIA");
+
+        NfseAdnSyncService.Resultado r = service.sincronizarAgora(7L);
+
+        assertThat(r.status()).isEqualTo("EM_DIA");
+        assertThat(r.mensagem()).contains("todos os meses").contains(":");
+        verifyNoInteractions(syncService);
+    }
+
+    @Test
     void sincronizarAgora_respeitaPausaPedidaPeloAdn() {
         comCertificado();
         NfseSyncEstado e = comEstado(agora.minusMinutes(30));

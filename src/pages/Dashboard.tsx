@@ -204,7 +204,7 @@ export default function Dashboard() {
       )}
 
       {viewClienteId != null && (
-        <ModalShell onClose={fecharCliente} maxWidth="3xl" fixedSize className="sm:h-[min(860px,92vh)] sm:max-h-[92vh]">
+        <ModalShell onClose={fecharCliente} maxWidth="4xl" fixedSize className="sm:h-[min(1000px,95vh)] sm:max-h-[95vh]">
           <ClienteDetalhePanel clienteId={viewClienteId} variant="modal" initialTab={abaInicial} onClose={fecharCliente} />
         </ModalShell>
       )}

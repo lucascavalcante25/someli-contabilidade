@@ -10,13 +10,15 @@ const maxWidthClass = {
   xl: 'max-w-3xl',
   '2xl': 'max-w-5xl',
   '3xl': 'max-w-6xl',
+  /** Telas de trabalho (ficha do cliente, notas fiscais): quase a tela toda. */
+  '4xl': 'max-w-[min(1440px,96vw)]',
 };
 
 interface ModalShellProps {
   onClose: () => void;
   children: React.ReactNode;
   className?: string;
-  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl';
+  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl' | '4xl';
   /**
    * Mantém largura/altura estáveis (não “pula” ao trocar abas/conteúdo).
    * O conteúdo interno deve usar overflow próprio se precisar rolar.

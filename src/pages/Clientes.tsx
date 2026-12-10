@@ -869,7 +869,7 @@ export default function Clientes() {
 
       <AnimatePresence>
         {viewingCliente && (
-          <ModalShell onClose={() => setViewingCliente(null)} maxWidth="3xl" fixedSize className="sm:h-[min(860px,92vh)] sm:max-h-[92vh]">
+          <ModalShell onClose={() => setViewingCliente(null)} maxWidth="4xl" fixedSize className="sm:h-[min(1000px,95vh)] sm:max-h-[95vh]">
             <ClienteDetalhePanel
               clienteId={viewingCliente.id}
               variant="modal"

@@ -191,6 +191,13 @@ public class NfseAdnService {
         }
         if (estado.getUltimaConsulta() != null
                 && estado.getUltimaConsulta().isAfter(agora.minusMinutes(INTERVALO_MINIMO_MINUTOS))) {
+            String liberada = estado.getUltimaConsulta().plusMinutes(INTERVALO_MINIMO_MINUTOS).format(HORA);
+            if ("EM_DIA".equals(estado.getUltimoStatus())) {
+                // A busca é por NSU e já traz todos os meses: repetir logo depois não traria nada novo.
+                return new NfseAdnSyncService.Resultado("EM_DIA", "Notas em dia: a busca das "
+                        + estado.getUltimaConsulta().format(HORA) + " já trouxe as notas novas de todos os meses."
+                        + " Nova busca liberada às " + liberada + ".", 0, 0);
+            }
             throw new RegraNegocioException("A última busca foi há menos de " + INTERVALO_MINIMO_MINUTOS
                     + " minutos. Tente às " + estado.getUltimaConsulta().plusMinutes(INTERVALO_MINIMO_MINUTOS).format(HORA) + ".");
         }

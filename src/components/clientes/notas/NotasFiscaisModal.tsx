@@ -11,7 +11,7 @@ interface Props {
 /** Atalho da lista de clientes (coluna Ações): o mesmo painel da aba "Notas fiscais" da ficha. */
 export default function NotasFiscaisModal({ clienteId, clienteNome, onClose }: Props) {
   return (
-    <ModalShell onClose={onClose} maxWidth="3xl" fixedSize>
+    <ModalShell onClose={onClose} maxWidth="4xl" fixedSize className="sm:h-[min(1000px,95vh)] sm:max-h-[95vh]">
       <NotasFiscaisPainel
         clienteId={clienteId}
         titulo={
