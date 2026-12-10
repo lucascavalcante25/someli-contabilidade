@@ -4,7 +4,10 @@ import br.com.someli.domain.Cliente;
 import br.com.someli.domain.ClienteDocumento;
 import br.com.someli.domain.NotaFiscalImport;
 import br.com.someli.domain.PermissaoCodigo;
+import br.com.someli.dto.NfseCompetenciaDTO;
+import br.com.someli.dto.NfseNotaDTO;
 import br.com.someli.exception.AcessoNegadoException;
+import br.com.someli.exception.ClienteDocumentoNaoEncontradoException;
 import br.com.someli.exception.RegraNegocioException;
 import br.com.someli.repository.ClienteDocumentoRepository;
 import br.com.someli.repository.ClienteRepository;
@@ -21,12 +24,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -61,7 +66,8 @@ class NfseXmlExportServiceTest {
     void setUp() {
         ClienteDocumentoService documentoService =
                 new ClienteDocumentoService(documentoRepository, clienteRepository, authorizationService, base.toString());
-        service = new NfseXmlExportService(notaRepository, documentoService, authorizationService, auditLogService);
+        service = new NfseXmlExportService(notaRepository, clienteRepository, documentoService, authorizationService,
+                auditLogService);
         acme = cliente(7L, "ACME Serviços/Ltda", "11222333000181");
         beta = cliente(8L, "Beta ME", "44555666000199");
     }
@@ -114,7 +120,7 @@ class NfseXmlExportServiceTest {
                 nota(acme, "333", "11222333000181", "99888777000166", "CANCELADA"),
                 nota(acme, "444", "99888777000166", "55444333000122", "OK")));
 
-        NfseXmlExportService.Exportacao exp = service.doCliente(7L, "2026-11");
+        NfseXmlExportService.Exportacao exp = service.doCliente(7L, "2026-11", null);
         Map<String, String> zip = conteudo(service.zip(exp));
 
         assertThat(zip).containsOnlyKeys(
@@ -131,7 +137,7 @@ class NfseXmlExportServiceTest {
     @Test
     void doCliente_semAlcada_naoLeNotas() {
         doThrow(new AcessoNegadoException("Sem alçada")).when(authorizationService).requireCompanyAccess(7L);
-        assertThatThrownBy(() -> service.doCliente(7L, "2026-11")).isInstanceOf(AcessoNegadoException.class);
+        assertThatThrownBy(() -> service.doCliente(7L, "2026-11", null)).isInstanceOf(AcessoNegadoException.class);
         verifyNoInteractions(notaRepository);
     }
 
@@ -139,53 +145,16 @@ class NfseXmlExportServiceTest {
     void doCliente_semPermissao_naoLeNotas() {
         doThrow(new AcessoNegadoException("Sem permissão")).when(authorizationService)
                 .requirePermission(PermissaoCodigo.CLIENTES_VISUALIZAR);
-        assertThatThrownBy(() -> service.doCliente(7L, "2026-11")).isInstanceOf(AcessoNegadoException.class);
+        assertThatThrownBy(() -> service.doCliente(7L, "2026-11", null)).isInstanceOf(AcessoNegadoException.class);
         verifyNoInteractions(notaRepository);
     }
 
     @Test
     void competenciaInvalida_recusa() {
         for (String c : new String[]{null, "", "2026-13", "11/2026", "2026-1", "../x"}) {
-            assertThatThrownBy(() -> service.doCliente(7L, c)).isInstanceOf(RegraNegocioException.class);
-            assertThatThrownBy(() -> service.daCompetencia(c)).isInstanceOf(RegraNegocioException.class);
+            assertThatThrownBy(() -> service.doCliente(7L, c, null)).isInstanceOf(RegraNegocioException.class);
+            assertThatThrownBy(() -> service.notas(7L, c)).isInstanceOf(RegraNegocioException.class);
         }
-        verifyNoInteractions(notaRepository);
-    }
-
-    @Test
-    void daCompetencia_pastaPorCliente_soDaAlcada() throws IOException {
-        when(authorizationService.clienteIdsNaAlcadaAtual()).thenReturn(List.of(7L));
-        when(notaRepository.findNfseComArquivoPorCompetencia("2026-11")).thenReturn(List.of(
-                nota(acme, "111", "11222333000181", "99888777000166", "OK"),
-                nota(beta, "555", "44555666000199", "11222333000181", "OK")));
-
-        NfseXmlExportService.Exportacao exp = service.daCompetencia("2026-11");
-        Map<String, String> zip = conteudo(service.zip(exp));
-
-        assertThat(zip).containsOnlyKeys("ACME Servicos_Ltda - 11222333000181/prestadas/NFSe_111.xml");
-        assertThat(exp.nomeArquivo()).isEqualTo("nfse-2026-11-clientes.zip");
-        verify(auditLogService).registrar(eq("EXPORTAR_XML_NFSE"), anyString(), eq("2026-11"), any(), anyString());
-    }
-
-    @Test
-    void daCompetencia_alcadaGlobal_incluiTodos() throws IOException {
-        when(authorizationService.clienteIdsNaAlcadaAtual()).thenReturn(null);
-        when(notaRepository.findNfseComArquivoPorCompetencia("2026-11")).thenReturn(List.of(
-                nota(acme, "111", "11222333000181", "99888777000166", "OK"),
-                nota(beta, "555", "44555666000199", "11222333000181", "OK")));
-
-        Map<String, String> zip = conteudo(service.zip(service.daCompetencia("2026-11")));
-
-        assertThat(zip).containsOnlyKeys(
-                "ACME Servicos_Ltda - 11222333000181/prestadas/NFSe_111.xml",
-                "Beta ME - 44555666000199/prestadas/NFSe_555.xml");
-    }
-
-    @Test
-    void daCompetencia_semPermissao_naoLeNotas() {
-        doThrow(new AcessoNegadoException("Sem permissão")).when(authorizationService)
-                .requirePermission(PermissaoCodigo.CLIENTES_VISUALIZAR);
-        assertThatThrownBy(() -> service.daCompetencia("2026-11")).isInstanceOf(AcessoNegadoException.class);
         verifyNoInteractions(notaRepository);
     }
 
@@ -198,7 +167,7 @@ class NfseXmlExportServiceTest {
         NotaFiscalImport ok = nota(acme, "333", "11222333000181", null, "OK");
         when(notaRepository.findNfseComArquivoPorClienteECompetencia(7L, "2026-11")).thenReturn(List.of(fora, sumiu, ok));
 
-        Map<String, String> zip = conteudo(service.zip(service.doCliente(7L, "2026-11")));
+        Map<String, String> zip = conteudo(service.zip(service.doCliente(7L, "2026-11", null)));
 
         assertThat(zip).containsOnlyKeys("prestadas/NFSe_333.xml");
     }
@@ -210,7 +179,7 @@ class NfseXmlExportServiceTest {
         b.getDocumento().setNomeArquivo("NFSe_111.xml");
         when(notaRepository.findNfseComArquivoPorClienteECompetencia(7L, "2026-11")).thenReturn(List.of(a, b));
 
-        Map<String, String> zip = conteudo(service.zip(service.doCliente(7L, "2026-11")));
+        Map<String, String> zip = conteudo(service.zip(service.doCliente(7L, "2026-11", null)));
 
         assertThat(zip).containsOnlyKeys("prestadas/NFSe_111.xml", "prestadas/NFSe_111_1.xml");
     }
@@ -218,8 +187,112 @@ class NfseXmlExportServiceTest {
     @Test
     void semNotas_exportacaoVazia() {
         when(notaRepository.findNfseComArquivoPorClienteECompetencia(7L, "2026-11")).thenReturn(List.of());
-        assertThat(service.doCliente(7L, "2026-11").itens()).isEmpty();
+        assertThat(service.doCliente(7L, "2026-11", null).itens()).isEmpty();
         verify(auditLogService, never()).registrar(anyString(), anyString(), anyString(), any(), anyString());
+    }
+
+    // ---- Notas do cliente (modal de notas fiscais) ----
+
+    private NotaFiscalImport comId(NotaFiscalImport n, long id, String valor) {
+        n.setId(id);
+        n.setNumero(String.valueOf(id));
+        n.setValorTotal(valor == null ? null : new BigDecimal(valor));
+        return n;
+    }
+
+    @Test
+    void notas_classificaPapelContraparteEXml() throws IOException {
+        when(clienteRepository.findById(7L)).thenReturn(Optional.of(acme));
+        NotaFiscalImport semXml = comId(nota(acme, "444", "99888777000166", "11222333000181", "OK"), 4, "10.00");
+        semXml.setDocumento(null);
+        when(notaRepository.findNfsePorClienteECompetencia(7L, "2026-11")).thenReturn(List.of(
+                comId(nota(acme, "111", "11222333000181", "99888777000166", "OK"), 1, "100.50"),
+                comId(nota(acme, "333", "11222333000181", "99888777000166", "CANCELADA"), 3, "5.00"),
+                semXml));
+
+        List<NfseNotaDTO> notas = service.notas(7L, "2026-11");
+
+        assertThat(notas).extracting(NfseNotaDTO::papel).containsExactly("PRESTADA", "CANCELADA", "TOMADA");
+        assertThat(notas).extracting(NfseNotaDTO::cnpjContraparte)
+                .containsExactly("99888777000166", "99888777000166", "99888777000166");
+        assertThat(notas).extracting(NfseNotaDTO::temXml).containsExactly(true, true, false);
+        verify(authorizationService).requireCompanyAccess(7L);
+        verify(authorizationService).requirePermission(PermissaoCodigo.CLIENTES_VISUALIZAR);
+    }
+
+    @Test
+    void notas_semAlcada_naoLe() {
+        doThrow(new AcessoNegadoException("Sem alçada")).when(authorizationService).requireCompanyAccess(7L);
+        assertThatThrownBy(() -> service.notas(7L, "2026-11")).isInstanceOf(AcessoNegadoException.class);
+        assertThatThrownBy(() -> service.competencias(7L)).isInstanceOf(AcessoNegadoException.class);
+        assertThatThrownBy(() -> service.arquivoXml(7L, 1L, false)).isInstanceOf(AcessoNegadoException.class);
+        verifyNoInteractions(notaRepository);
+    }
+
+    @Test
+    void competencias_contaESomaPorMes_maisRecentePrimeiro() throws IOException {
+        when(clienteRepository.findById(7L)).thenReturn(Optional.of(acme));
+        NotaFiscalImport out = comId(nota(acme, "9", "11222333000181", "1", "OK"), 9, "50.00");
+        out.setCompetencia("2026-10");
+        when(notaRepository.findByClienteIdAndTipo(7L, "NFSE")).thenReturn(List.of(
+                comId(nota(acme, "1", "11222333000181", "99888777000166", "OK"), 1, "100.00"),
+                comId(nota(acme, "2", "11222333000181", "99888777000166", "OK"), 2, "20.50"),
+                comId(nota(acme, "3", "99888777000166", "11222333000181", "OK"), 3, "7.00"),
+                comId(nota(acme, "4", "11222333000181", "99888777000166", "CANCELADA"), 4, "999.00"),
+                out));
+
+        List<NfseCompetenciaDTO> comp = service.competencias(7L);
+
+        assertThat(comp).extracting(NfseCompetenciaDTO::competencia).containsExactly("2026-11", "2026-10");
+        NfseCompetenciaDTO nov = comp.get(0);
+        assertThat(nov.prestadas()).isEqualTo(2);
+        assertThat(nov.tomadas()).isEqualTo(1);
+        assertThat(nov.canceladas()).isEqualTo(1);
+        assertThat(nov.valorPrestadas()).isEqualByComparingTo("120.50");
+        assertThat(nov.valorTomadas()).isEqualByComparingTo("7.00");
+        assertThat(comp.get(1).prestadas()).isEqualTo(1);
+    }
+
+    @Test
+    void doCliente_soAsSelecionadas() throws IOException {
+        when(notaRepository.findNfseComArquivoPorClienteECompetencia(7L, "2026-11")).thenReturn(List.of(
+                comId(nota(acme, "111", "11222333000181", "99888777000166", "OK"), 1, null),
+                comId(nota(acme, "222", "99888777000166", "11222333000181", "OK"), 2, null)));
+
+        Map<String, String> zip = conteudo(service.zip(service.doCliente(7L, "2026-11", List.of(2L))));
+
+        assertThat(zip).containsOnlyKeys("tomadas/NFSe_222.xml");
+    }
+
+    @Test
+    void arquivoXml_deOutroCliente_naoEncontrado() throws IOException {
+        NotaFiscalImport daBeta = comId(nota(beta, "555", "44555666000199", null, "OK"), 5, null);
+        when(notaRepository.findComDocumentoById(5L)).thenReturn(Optional.of(daBeta));
+        assertThatThrownBy(() -> service.arquivoXml(7L, 5L, false))
+                .isInstanceOf(ClienteDocumentoNaoEncontradoException.class);
+    }
+
+    @Test
+    void arquivoXml_visualizarNaoAudita_baixarAudita() throws IOException {
+        NotaFiscalImport n = comId(nota(acme, "111", "11222333000181", null, "OK"), 1, null);
+        when(notaRepository.findComDocumentoById(1L)).thenReturn(Optional.of(n));
+
+        NfseXmlExportService.Item item = service.arquivoXml(7L, 1L, false);
+        assertThat(item.caminhoNoZip()).isEqualTo("NFSe_111.xml");
+        assertThat(Files.readString(item.arquivo())).isEqualTo("<NFSe>111</NFSe>");
+        verify(auditLogService, never()).registrar(anyString(), anyString(), anyString(), any(), anyString());
+
+        service.arquivoXml(7L, 1L, true);
+        verify(auditLogService).registrar(eq("BAIXAR_XML_NFSE"), eq("Cliente"), eq("7"), any(), anyString());
+    }
+
+    @Test
+    void arquivoXml_semArquivoNoDisco_naoEncontrado() throws IOException {
+        NotaFiscalImport n = comId(nota(acme, "111", "11222333000181", null, "OK"), 1, null);
+        n.getDocumento().setUrlArquivo("clientes/7/sumiu.xml");
+        when(notaRepository.findComDocumentoById(1L)).thenReturn(Optional.of(n));
+        assertThatThrownBy(() -> service.arquivoXml(7L, 1L, false))
+                .isInstanceOf(ClienteDocumentoNaoEncontradoException.class);
     }
 
     /**
@@ -230,8 +303,8 @@ class NfseXmlExportServiceTest {
     @Test
     void metodosQueAuditam_naoUsamTransacaoSoLeitura() throws NoSuchMethodException {
         for (var metodo : List.of(
-                NfseXmlExportService.class.getMethod("doCliente", Long.class, String.class),
-                NfseXmlExportService.class.getMethod("daCompetencia", String.class))) {
+                NfseXmlExportService.class.getMethod("doCliente", Long.class, String.class, List.class),
+                NfseXmlExportService.class.getMethod("arquivoXml", Long.class, Long.class, boolean.class))) {
             Transactional tx = metodo.getAnnotation(Transactional.class);
             assertThat(tx).as(metodo.getName()).isNotNull();
             assertThat(tx.readOnly()).as(metodo.getName() + " grava no audit_log").isFalse();

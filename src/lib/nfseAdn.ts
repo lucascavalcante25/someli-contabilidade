@@ -50,7 +50,7 @@ export class ErroNfse extends Error {
 
 const base = (clienteId: string) => `${API_BASE_URL}/clientes/${clienteId}/nfse-adn`;
 
-async function requisicao<T>(url: string, init?: RequestInit): Promise<T> {
+export async function requisicao<T>(url: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await apiFetch(url, init);

@@ -27,8 +27,15 @@ public interface NotaFiscalImportRepository extends JpaRepository<NotaFiscalImpo
     List<NotaFiscalImport> findNfseComArquivoPorClienteECompetencia(@Param("clienteId") Long clienteId,
                                                                    @Param("competencia") String competencia);
 
-    @Query("select n from NotaFiscalImport n join fetch n.cliente c join fetch n.documento d "
-            + "where n.tipo = 'NFSE' and n.competencia = :competencia "
-            + "order by c.razaoSocial, c.id, n.dataEmissao, n.id")
-    List<NotaFiscalImport> findNfseComArquivoPorCompetencia(@Param("competencia") String competencia);
+    /** Lista do modal de notas: inclui as que não têm XML em Docs. */
+    @Query("select n from NotaFiscalImport n left join fetch n.documento d "
+            + "where n.tipo = 'NFSE' and n.competencia = :competencia and n.cliente.id = :clienteId "
+            + "order by n.dataEmissao desc, n.id desc")
+    List<NotaFiscalImport> findNfsePorClienteECompetencia(@Param("clienteId") Long clienteId,
+                                                          @Param("competencia") String competencia);
+
+    List<NotaFiscalImport> findByClienteIdAndTipo(Long clienteId, String tipo);
+
+    @Query("select n from NotaFiscalImport n join fetch n.cliente left join fetch n.documento where n.id = :id")
+    Optional<NotaFiscalImport> findComDocumentoById(@Param("id") Long id);
 }

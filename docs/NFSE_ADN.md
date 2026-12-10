@@ -15,15 +15,24 @@ e guarda o XML em Docs na competência da nota. Não emite nota e não manifesta
 5. Cada NFS-e vira `nota_fiscal_import` (origem `ADN`) e um XML em Docs. Evento de cancelamento
    (e101101, e105102, e105104, e305101) marca a nota como `CANCELADA`, e ela sai dos totais do radar.
 
-## Baixar os XMLs em ZIP (para o sistema contábil)
+## Notas fiscais do cliente (modal)
 
-- Na ficha do cliente, aba **Docs**, quadro da NFS-e: escolha a competência e clique em **Baixar XMLs de NFS-e**
-  (`GET /clientes/{id}/nfse-xml/zip?competencia=AAAA-MM`).
-- Na tela **Clientes**: **XMLs de NFS-e (todos os clientes)** baixa um ZIP com uma pasta por cliente
-  (`GET /nfse-xml/zip?competencia=AAAA-MM`), só com os clientes da alçada de quem baixa.
+- Na tela **Clientes**, coluna Ações, ícone **Notas fiscais** (ou na ficha, aba **Docs**, **Abrir notas fiscais**).
+- Num só modal: certificado A1 (ver, enviar, trocar, remover, pausar), **Buscar novas notas**, ano com setas e
+  os 12 meses com a quantidade de notas, totais de prestadas e tomadas, filtro Todas/Prestadas/Tomadas/Canceladas.
+- Cada nota abre no próprio modal, legível (prestador, tomador, serviço, valores, ISS retido, líquido), com o XML
+  original a um clique. Baixa uma nota, as selecionadas ou todas da competência em ZIP.
+- O Portal Nacional não aceita pedido por mês: **Buscar novas notas** traz tudo o que é novo desde o último NSU
+  e salva cada XML em Docs na hora, na competência da nota.
+- Os XMLs de NFS-e (`categoria = XML_NFSE`) não aparecem mais na lista geral da aba Docs; ficam no modal.
+- Endpoints: `GET /clientes/{id}/nfse/competencias`, `GET /clientes/{id}/nfse/notas?competencia=AAAA-MM`,
+  `GET /clientes/{id}/nfse/notas/{notaId}/xml[?download=true]` e
+  `GET /clientes/{id}/nfse-xml/zip?competencia=AAAA-MM[&ids=1,2]`.
 - Dentro do ZIP: `prestadas/` (o cliente emitiu), `tomadas/` (o cliente contratou), `outras/` (intermediário)
   e `canceladas/`. Entram as NFS-e do ADN e as importadas por upload que tenham o XML em Docs.
-- Exige `CLIENTES_VISUALIZAR` e alçada. Cada download com arquivos vai para o `audit_log`. Sem notas: resposta 204.
+- Exige `CLIENTES_VISUALIZAR` e alçada; a nota pedida tem de ser do cliente da URL. Download (ZIP ou XML) vai para
+  o `audit_log`; só abrir a nota não vai. Sem notas: resposta 204.
+- O download de todos os clientes de uma vez foi retirado (10/12/2026).
 
 ## Regras de consulta
 

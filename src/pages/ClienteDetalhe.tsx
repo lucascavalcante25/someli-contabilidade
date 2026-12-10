@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils';
 import { ENABLE_XML_IMPORT } from '@/lib/constants';
 import SolicitacoesDocumento from '@/components/clientes/SolicitacoesDocumento';
 import NfseAdnPanel from '@/components/clientes/NfseAdnPanel';
+import AtalhoNotasFiscais from '@/components/clientes/notas/AtalhoNotasFiscais';
 import DocumentosTabela from '@/components/clientes/DocumentosTabela';
 import ResponsavelLegalContato from '@/components/clientes/ResponsavelLegalContato';
 import { ACEITOS_DOCUMENTO } from '@/lib/documentoPrevia';
@@ -169,6 +170,8 @@ export function ClienteDetalhePanel({
   const [obrigacoes, setObrigacoes] = useState<ClienteObrigacao[]>([]);
   const [obrigacoesInativas, setObrigacoesInativas] = useState<ClienteObrigacao[]>([]);
   const [documentos, setDocumentos] = useState<ClienteDocumento[]>([]);
+  // XMLs da NFS-e ficam no modal de notas fiscais, não na lista geral de Docs.
+  const documentosGerais = useMemo(() => documentos.filter((d) => d.categoria !== 'XML_NFSE'), [documentos]);
   const [ocorrencias, setOcorrencias] = useState<OcorrenciaItem[]>([]);
   const [radar, setRadar] = useState<RadarCompetencia[]>([]);
   const [tagsCliente, setTagsCliente] = useState<{ id: number; nome: string; cor?: string }[]>([]);
@@ -765,7 +768,7 @@ export function ClienteDetalhePanel({
       label: (
         <>
           <File size={16} className="shrink-0" />{' '}
-          <span className="truncate">Docs ({documentos.length})</span>
+          <span className="truncate">Docs ({documentosGerais.length})</span>
         </>
       ),
     },
@@ -1153,7 +1156,17 @@ export function ClienteDetalhePanel({
           <div className="flex flex-col gap-4">
             <NfseAdnPanel
               clienteId={id}
+              mostrarZip={false}
               onNotasAtualizadas={() => {
+                void carregarDocumentos();
+                void carregarRadar();
+              }}
+            />
+            <AtalhoNotasFiscais
+              clienteId={id ?? ''}
+              clienteNome={cliente.nomeFantasia || cliente.razaoSocial}
+              quantidade={documentos.length - documentosGerais.length}
+              onFechar={() => {
                 void carregarDocumentos();
                 void carregarRadar();
               }}
@@ -1257,7 +1270,7 @@ export function ClienteDetalhePanel({
 
             <DocumentosTabela
               clienteId={id ?? ''}
-              documentos={documentos}
+              documentos={documentosGerais}
               onBaixar={(doc) => void handleDownloadDocumento(doc)}
               onExcluir={(docId) => void handleDeleteDocumento(docId)}
             />

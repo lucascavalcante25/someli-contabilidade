@@ -6,8 +6,7 @@ import { cn } from '@/lib/utils';
 import { baixarXmlsNfse, competenciaAnterior, competenciaValida } from '@/lib/nfseXmlExport';
 
 interface Props {
-  /** Sem cliente: todos os clientes da alçada, uma pasta por cliente. */
-  clienteId?: string;
+  clienteId: string;
   className?: string;
 }
 
@@ -54,7 +53,7 @@ export default function BaixarXmlsNfse({ clienteId, className }: Props) {
         title="ZIP com as pastas prestadas, tomadas, outras e canceladas"
       >
         {baixando ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-        {baixando ? 'Gerando ZIP…' : clienteId ? 'Baixar XMLs de NFS-e' : 'XMLs de NFS-e (todos os clientes)'}
+        {baixando ? 'Gerando ZIP…' : 'Baixar XMLs de NFS-e'}
       </Button>
     </div>
   );

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import StatusBadge from '@/components/shared/StatusBadge';
 import AppSelect from '@/components/shared/AppSelect';
-import { Search, Plus, Pencil, Trash2, Eye, Download, File, FileText, Image } from 'lucide-react';
+import { Search, Plus, Pencil, Trash2, Eye, Download, File, FileText, Image, Receipt } from 'lucide-react';
 import SortableTh from '@/components/shared/SortableTh';
 import { comparePagamentoStatus, type SortDir } from '@/lib/pagamento-sort';
 import { toast } from 'sonner';
@@ -16,7 +16,7 @@ import { maskCnpj } from '@/lib/masks';
 import ModalShell from '@/components/shared/ModalShell';
 import HintTooltip from '@/components/shared/HintTooltip';
 import ToggleValoresButton from '@/components/shared/ToggleValoresButton';
-import BaixarXmlsNfse from '@/components/clientes/BaixarXmlsNfse';
+import NotasFiscaisModal from '@/components/clientes/notas/NotasFiscaisModal';
 import { useValoresVisibilidade } from '@/contexts/ValoresVisibilidadeContext';
 import { PAGE_SIZE } from '@/lib/constants';
 import { correspondeBusca } from '@/lib/buscaClientes';
@@ -230,6 +230,7 @@ export default function Clientes() {
   const [showForm, setShowForm] = useState(false);
   const [editingCliente, setEditingCliente] = useState<Cliente | null>(null);
   const [viewingCliente, setViewingCliente] = useState<Cliente | null>(null);
+  const [notasCliente, setNotasCliente] = useState<{ id: string; nome: string } | null>(null);
   const [prefillCliente, setPrefillCliente] = useState<Partial<ClienteFormData> | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const perPage = PAGE_SIZE;
@@ -626,8 +627,6 @@ export default function Clientes() {
         </div>
       </div>
 
-      <BaixarXmlsNfse className="sm:justify-end" />
-
       {/* Search */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:max-w-xl">
@@ -751,6 +750,16 @@ export default function Clientes() {
                           <Eye size={14} />
                         </button>
                       </HintTooltip>
+                      <HintTooltip content="Notas fiscais">
+                        <button
+                          type="button"
+                          onClick={() => setNotasCliente({ id: String(c.id), nome: c.razaoSocial })}
+                          className="p-1.5 rounded hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
+                          aria-label="Notas fiscais"
+                        >
+                          <Receipt size={14} />
+                        </button>
+                      </HintTooltip>
                       <HintTooltip content="Editar">
                         <button
                           type="button"
@@ -872,6 +881,16 @@ export default function Clientes() {
               }}
             />
           </ModalShell>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {notasCliente && (
+          <NotasFiscaisModal
+            clienteId={notasCliente.id}
+            clienteNome={notasCliente.nome}
+            onClose={() => setNotasCliente(null)}
+          />
         )}
       </AnimatePresence>
     </div>

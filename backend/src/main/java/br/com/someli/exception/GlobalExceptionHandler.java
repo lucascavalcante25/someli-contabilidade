@@ -155,6 +155,12 @@ public class GlobalExceptionHandler {
         return buildError(HttpStatus.BAD_REQUEST, ex.getMessage(), request.getRequestURI());
     }
 
+    /** Rota inexistente é 404, não "Erro interno no servidor". */
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public ResponseEntity<ApiErrorDTO> handleRotaInexistente(HttpServletRequest request) {
+        return buildError(HttpStatus.NOT_FOUND, "Recurso não encontrado", request.getRequestURI());
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorDTO> handleGeneric(Exception ex, HttpServletRequest request) {
         log.error("Erro não tratado em {}: {}", request.getRequestURI(), ex.getMessage(), ex);

@@ -47,13 +47,15 @@ interface Props {
   clienteId: string;
   /** Chamado quando a busca trouxe notas, para recarregar Docs e radar. */
   onNotasAtualizadas?: () => void;
+  /** false no modal de notas, que já tem os próprios downloads. */
+  mostrarZip?: boolean;
 }
 
 function mensagemDeErro(e: unknown) {
   return e instanceof Error ? e.message : 'Algo deu errado. Tente de novo.';
 }
 
-export default function NfseAdnPanel({ clienteId, onNotasAtualizadas }: Props) {
+export default function NfseAdnPanel({ clienteId, onNotasAtualizadas, mostrarZip = true }: Props) {
   const { can } = useAuth();
   const podeCertificado = can(Permissoes.CERTIFICADO_A1_GERENCIAR);
   const podeEditar = can(Permissoes.CLIENTES_EDITAR);
@@ -268,7 +270,7 @@ export default function NfseAdnPanel({ clienteId, onNotasAtualizadas }: Props) {
         </>
       )}
 
-      {status && (
+      {status && mostrarZip && (
         <div className="space-y-1.5 border-t pt-3">
           <p className="text-xs text-muted-foreground">
             XMLs de NFS-e da competência em ZIP, separados em prestadas, tomadas e canceladas, para importar no sistema

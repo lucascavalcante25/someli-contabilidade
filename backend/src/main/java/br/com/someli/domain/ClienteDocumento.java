@@ -12,6 +12,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 @Entity
 @Table(name = "cliente_documento")
@@ -60,7 +61,8 @@ public class ClienteDocumento {
     @PrePersist
     public void prePersist() {
         if (dataUpload == null) {
-            dataUpload = LocalDateTime.now();
+            // Horário de Brasília: o container roda em UTC (mesmo fuso do ClockConfig).
+            dataUpload = LocalDateTime.now(ZoneId.of("America/Sao_Paulo"));
         }
         if (compartilhadoComCliente == null) compartilhadoComCliente = Boolean.FALSE;
         if (origem == null) origem = "INTERNO";

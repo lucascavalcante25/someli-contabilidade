@@ -41,19 +41,16 @@ describe('baixarXmlsNfse', () => {
     expect(await (salvar.mock.calls[0][0] as Blob).text()).toBe('PK');
   });
 
-  it('todos os clientes: rota geral', async () => {
+  it('selecionadas: envia os ids e nomeia o ZIP como seleção', async () => {
     apiFetchMock.mockResolvedValue(new Response('PK', { status: 200 }));
-    await baixarXmlsNfse({ competencia: '2026-11' }, salvar);
-    expect(apiFetchMock.mock.calls[0][0]).toMatch(/\/nfse-xml\/zip\?competencia=2026-11$/);
-    expect(apiFetchMock.mock.calls[0][0]).not.toMatch(/clientes/);
-    // O Blob do Response do Node não é o Blob global do jsdom: confere nome e conteúdo, não a classe.
-    expect(salvar).toHaveBeenCalledWith(expect.anything(), 'nfse-2026-11-clientes.zip');
-    expect(await (salvar.mock.calls[0][0] as Blob).text()).toBe('PK');
+    await baixarXmlsNfse({ clienteId: '7', competencia: '2026-11', ids: [3, 9] }, salvar);
+    expect(apiFetchMock.mock.calls[0][0]).toMatch(/\/clientes\/7\/nfse-xml\/zip\?competencia=2026-11&ids=3,9$/);
+    expect(salvar).toHaveBeenCalledWith(expect.anything(), 'nfse-cliente-7-2026-11-selecionadas.zip');
   });
 
   it('204: nada para baixar', async () => {
     apiFetchMock.mockResolvedValue(new Response(null, { status: 204 }));
-    expect(await baixarXmlsNfse({ competencia: '2026-11' }, salvar)).toBe('vazio');
+    expect(await baixarXmlsNfse({ clienteId: '7', competencia: '2026-11' }, salvar)).toBe('vazio');
     expect(salvar).not.toHaveBeenCalled();
   });
 
@@ -69,13 +66,13 @@ describe('baixarXmlsNfse', () => {
 
   it('falha de rede vira erro de rede', async () => {
     apiFetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
-    const p = baixarXmlsNfse({ competencia: '2026-11' }, salvar);
+    const p = baixarXmlsNfse({ clienteId: '7', competencia: '2026-11' }, salvar);
     await expect(p).rejects.toBeInstanceOf(ErroNfse);
     await expect(p).rejects.toMatchObject({ tipo: 'rede' });
   });
 
   it('competência inválida não chama o servidor', async () => {
-    await expect(baixarXmlsNfse({ competencia: '2026-1' }, salvar)).rejects.toBeInstanceOf(ErroNfse);
+    await expect(baixarXmlsNfse({ clienteId: '7', competencia: '2026-1' }, salvar)).rejects.toBeInstanceOf(ErroNfse);
     expect(apiFetchMock).not.toHaveBeenCalled();
   });
 });
