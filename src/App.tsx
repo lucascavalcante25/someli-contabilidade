@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ThemeProvider } from "next-themes";
+import { CHAVE_TEMA } from "@/lib/tema";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ValoresVisibilidadeProvider } from "@/contexts/ValoresVisibilidadeContext";
 import AppLayout from "@/components/layout/AppLayout";
@@ -25,6 +27,7 @@ const queryClient = new QueryClient();
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
+    <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange storageKey={CHAVE_TEMA}>
     <TooltipProvider delayDuration={250}>
       <Sonner />
       <AuthProvider>
@@ -55,6 +58,7 @@ const App = () => (
         </ValoresVisibilidadeProvider>
       </AuthProvider>
     </TooltipProvider>
+    </ThemeProvider>
   </QueryClientProvider>
 );
 

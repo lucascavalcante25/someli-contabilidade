@@ -9,6 +9,7 @@ import { LogOut, Bell, ChevronRight, Menu, AlertCircle, Settings, UserRound } fr
 import { useNavigate } from 'react-router-dom';
 import { useMensagemDoDia } from '@/lib/mensagemDiaria';
 import { useIsMobile } from '@/hooks/useMediaQuery';
+import SeletorTema from '@/components/layout/SeletorTema';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -135,6 +136,7 @@ export default function Toolbar({ onMenuClick }: ToolbarProps) {
       </div>
 
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0 ml-auto">
+        <SeletorTema />
         <DropdownMenu onOpenChange={handleOpenChange}>
           <HintTooltip content="Notificações">
             <DropdownMenuTrigger asChild>

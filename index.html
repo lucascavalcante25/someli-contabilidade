@@ -7,6 +7,16 @@
     <meta name="description" content="SOMELI Assessoria Contábil - Gestão de clientes e controle financeiro" />
     <meta name="author" content="SOMELI" />
     <meta name="theme-color" content="#4e0a5f" />
+    <script>
+      // Aplica o tema escolhido antes de pintar a tela (evita piscar claro no modo escuro).
+      (function () {
+        try {
+          var t = localStorage.getItem('someli-tema') || 'light';
+          var escuro = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (escuro) document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

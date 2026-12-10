@@ -31,20 +31,21 @@
     --muted: 320 20% 96%;
     --muted-foreground: 288 40% 45%;
 
-    --accent: 320 76% 64%;
+    --accent: 320 62% 44%;
     --accent-foreground: 0 0% 100%;
 
-    --success: 142 71% 45%;
+    /* Status mais escuros que o padrão Tailwind para dar contraste de texto (WCAG AA) sobre o card. */
+    --success: 142 72% 29%;
     --success-foreground: 0 0% 100%;
 
-    --destructive: 346 84% 61%;
+    --destructive: 346 75% 46%;
     --destructive-foreground: 0 0% 100%;
 
-    --warning: 38 92% 50%;
+    --warning: 28 90% 38%;
     --warning-foreground: 0 0% 100%;
 
     --border: 320 30% 90%;
-    --input: 320 30% 90%;
+    --input: 320 18% 80%;
     --ring: 288 62% 26%;
 
     --radius: 0.75rem;
@@ -63,6 +64,59 @@
     --sidebar-border: 288 62% 30%;
     --sidebar-ring: 320 76% 64%;
     --sidebar-muted: 320 20% 70%;
+  }
+
+  /* Tema escuro: mesmos papéis de cor, passos próprios (não é inversão automática).
+     Contraste conferido par a par (texto >= 4,5:1). */
+  .dark {
+    --background: 285 22% 8%;
+    --foreground: 300 25% 93%;
+
+    --card: 286 20% 11%;
+    --card-foreground: 300 25% 93%;
+
+    --popover: 286 20% 13%;
+    --popover-foreground: 300 25% 93%;
+
+    --primary: 290 70% 78%;
+    --primary-foreground: 288 70% 14%;
+
+    --secondary: 288 16% 19%;
+    --secondary-foreground: 300 25% 93%;
+
+    --muted: 288 14% 17%;
+    --muted-foreground: 292 14% 70%;
+
+    --accent: 320 75% 72%;
+    --accent-foreground: 288 70% 12%;
+
+    --success: 145 55% 55%;
+    --success-foreground: 145 70% 8%;
+
+    --destructive: 350 85% 70%;
+    --destructive-foreground: 350 70% 10%;
+
+    --warning: 38 92% 60%;
+    --warning-foreground: 30 80% 9%;
+
+    --border: 288 14% 22%;
+    --input: 288 14% 30%;
+    --ring: 290 70% 78%;
+
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 2px 4px rgba(0, 0, 0, 0.3), 0 10px 15px -3px rgba(0, 0, 0, 0.35);
+    --shadow-card-hover: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 4px 8px rgba(0, 0, 0, 0.35), 0 16px 24px -4px rgba(0, 0, 0, 0.4);
+
+    --sidebar-background: 286 40% 9%;
+    --sidebar-foreground: 300 25% 90%;
+    --sidebar-primary: 320 75% 72%;
+    --sidebar-primary-foreground: 288 70% 12%;
+    --sidebar-accent: 288 35% 18%;
+    --sidebar-accent-foreground: 0 0% 100%;
+    --sidebar-border: 288 25% 18%;
+    --sidebar-ring: 320 75% 72%;
+    --sidebar-muted: 300 12% 68%;
+
+    color-scheme: dark;
   }
 }
 
@@ -295,4 +349,54 @@
 .cursor-arrastando,
 .cursor-arrastando * {
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 24 24' fill='%23ffffff' stroke='%238B3FB8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 11.5V9a2 2 0 0 0-2-2a2 2 0 0 0-2 2v1.4'/%3E%3Cpath d='M14 10V8a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2'/%3E%3Cpath d='M10 9.9V9a2 2 0 0 0-2-2a2 2 0 0 0-2 2v5'/%3E%3Cpath d='M6 14a2 2 0 0 0-2-2a2 2 0 0 0-2 2'/%3E%3Cpath d='M18 11a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-4a8 8 0 0 1-8-8 2 2 0 1 1 4 0'/%3E%3C/svg%3E") 14 14, grabbing !important;
+}
+
+/* ---- Tema escuro: toasts, cor das tags e detalhes fora das variáveis ---- */
+.dark [data-sonner-toast].someli-toast-success {
+  background: #06291a !important;
+  border-color: #166534 !important;
+  color: #bbf7d0 !important;
+}
+.dark [data-sonner-toast].someli-toast-success [data-icon] {
+  color: #4ade80 !important;
+}
+.dark [data-sonner-toast].someli-toast-error {
+  background: #330b12 !important;
+  border-color: #7f1d1d !important;
+  color: #fecaca !important;
+}
+.dark [data-sonner-toast].someli-toast-error [data-icon] {
+  color: #f87171 !important;
+}
+.dark [data-sonner-toast].someli-toast-info {
+  background: #2a2106 !important;
+  border-color: #854d0e !important;
+  color: #fde68a !important;
+}
+.dark [data-sonner-toast].someli-toast-info [data-icon] {
+  color: #facc15 !important;
+}
+.dark [data-sonner-toast].someli-toast-warning {
+  background: #2d1a05 !important;
+  border-color: #92400e !important;
+  color: #fde68a !important;
+}
+.dark [data-sonner-toast].someli-toast-warning [data-icon] {
+  color: #fbbf24 !important;
+}
+.dark [data-sonner-toast] [data-close-button] {
+  background: rgba(255, 255, 255, 0.1) !important;
+}
+.dark [data-sonner-toast] [data-close-button]:hover {
+  background: rgba(255, 255, 255, 0.18) !important;
+}
+
+/* Tags com cor escolhida pelo usuário (--tag-cor): no escuro, clareia para manter a leitura. */
+.tag-cor {
+  color: var(--tag-cor);
+  border-color: var(--tag-cor);
+}
+.dark .tag-cor {
+  color: color-mix(in srgb, var(--tag-cor) 50%, white);
+  border-color: color-mix(in srgb, var(--tag-cor) 60%, white);
 }

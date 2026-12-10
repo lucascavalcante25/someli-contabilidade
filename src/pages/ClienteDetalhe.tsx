@@ -861,7 +861,7 @@ export function ClienteDetalhePanel({
                     <p className="text-sm font-semibold tabular-nums">{tagsCliente.length || '—'}</p>
                     <div className="flex flex-wrap gap-0.5 mt-0.5">
                       {tagsCliente.slice(0, 2).map((t) => (
-                        <span key={t.id} className="text-[9px] truncate max-w-[72px]" style={{ color: t.cor }}>{t.nome.replace(/_/g, ' ')}</span>
+                        <span key={t.id} className={cn('text-[9px] truncate max-w-[72px]', t.cor && 'tag-cor')} style={t.cor ? ({ '--tag-cor': t.cor } as React.CSSProperties) : undefined}>{t.nome.replace(/_/g, ' ')}</span>
                       ))}
                     </div>
                   </button>
@@ -996,7 +996,7 @@ export function ClienteDetalhePanel({
                                 <HintTooltip content="Desativa a obrigação sem excluir o histórico">
                                   <button
                                     onClick={() => void handleDesativarObrigacao(o)}
-                                    className="rounded p-1.5 text-muted-foreground hover:bg-amber-500/10 hover:text-amber-600"
+                                    className="rounded p-1.5 text-muted-foreground hover:bg-amber-500/10 hover:text-amber-600 dark:hover:text-amber-400"
                                     aria-label="Desativar"
                                   >
                                     <PowerOff size={14} />

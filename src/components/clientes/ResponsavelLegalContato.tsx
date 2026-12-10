@@ -25,7 +25,7 @@ export default function ResponsavelLegalContato({ nome, telefone }: ResponsavelL
           onClick={(e) => e.stopPropagation()}
           aria-label={`Conversar com ${nome || 'o responsável'} no WhatsApp`}
           title="Abrir no WhatsApp"
-          className="shrink-0 rounded-full p-1.5 text-emerald-600 hover:bg-emerald-500/10"
+          className="shrink-0 rounded-full p-1.5 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10"
         >
           <MessageCircle size={16} />
         </a>

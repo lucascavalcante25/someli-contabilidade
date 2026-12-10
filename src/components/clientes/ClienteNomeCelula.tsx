@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import HintTooltip from '@/components/shared/HintTooltip';
 import { certificadoBadgeClass, certificadoStatusLabel } from '@/lib/certificado';
 import { maskCnpj } from '@/lib/masks';
+import { cn } from '@/lib/utils';
 
 export interface ClienteNomeCelulaDados {
   razaoSocial: string;
@@ -54,8 +55,8 @@ export default function ClienteNomeCelula({ cliente: c, aberto, onAlternarDocume
               <span
                 key={t.id}
                 title={t.automatica ? 'Tag automática' : 'Tag manual'}
-                className="text-[10px] px-1.5 py-0.5 rounded border border-border/80 inline-flex items-center gap-0.5"
-                style={{ borderColor: t.cor || undefined, color: t.cor || undefined }}
+                className={cn('text-[10px] px-1.5 py-0.5 rounded border border-border/80 inline-flex items-center gap-0.5', t.cor && 'tag-cor')}
+                style={t.cor ? ({ '--tag-cor': t.cor } as React.CSSProperties) : undefined}
               >
                 {t.nome.replace(/_/g, ' ')}
                 {t.automatica ? <span className="opacity-60">·</span> : null}

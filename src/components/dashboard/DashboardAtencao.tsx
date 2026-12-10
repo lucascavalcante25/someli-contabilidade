@@ -63,7 +63,7 @@ export function CertificadosCard({ certificados, onAbrirCliente }: {
   onAbrirCliente: (clienteId: number) => void;
 }) {
   return (
-    <Card titulo="Certificados" icone={<ShieldAlert size={15} className="text-amber-600" />} vazio="Nenhum certificado vencendo"
+    <Card titulo="Certificados" icone={<ShieldAlert size={15} className="text-amber-600 dark:text-amber-400" />} vazio="Nenhum certificado vencendo"
       quantidade={certificados.length}>
       {certificados.slice(0, 8).map((c) => (
         <li key={c.clienteId}>

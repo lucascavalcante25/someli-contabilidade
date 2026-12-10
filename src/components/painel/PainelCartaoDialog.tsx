@@ -63,7 +63,7 @@ function CopiarCnpj({ cnpj }: { cnpj: string }) {
       title="Clique para copiar o CNPJ"
       className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      {copiado ? <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
+      {copiado ? <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
       {copiado ? 'Copiado' : formatado}
     </button>
   );
@@ -207,7 +207,7 @@ export default function PainelCartaoDialog({
                           title={o.status === AGUARDANDO_CLIENTE ? 'Tirar de aguardando cliente' : 'Aguardando o cliente (documento, informação...)'}
                           className={cn(
                             'shrink-0 rounded-md p-1.5 transition-colors hover:bg-muted disabled:opacity-50',
-                            o.status === AGUARDANDO_CLIENTE ? 'text-amber-600' : 'text-muted-foreground/60 hover:text-foreground',
+                            o.status === AGUARDANDO_CLIENTE ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground/60 hover:text-foreground',
                           )}
                         >
                           <Hourglass size={15} />
