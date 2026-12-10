@@ -15,22 +15,30 @@ e guarda o XML em Docs na competência da nota. Não emite nota e não manifesta
 5. Cada NFS-e vira `nota_fiscal_import` (origem `ADN`) e um XML em Docs. Evento de cancelamento
    (e101101, e105102, e105104, e305101) marca a nota como `CANCELADA`, e ela sai dos totais do radar.
 
-## Notas fiscais do cliente (modal)
+## Notas fiscais do cliente (aba Notas e modal)
 
-- Na tela **Clientes**, coluna Ações, ícone **Notas fiscais** (ou na ficha, aba **Docs**, **Abrir notas fiscais**).
+- Na ficha do cliente, aba **Notas**; na tela **Clientes**, coluna Ações, ícone **Notas fiscais** (mesmo painel).
 - Num só modal: certificado A1 (ver, enviar, trocar, remover, pausar), **Buscar novas notas**, ano com setas e
   os 12 meses com a quantidade de notas, totais de prestadas e tomadas, filtro Todas/Prestadas/Tomadas/Canceladas.
-- Cada nota abre no próprio modal, legível (prestador, tomador, serviço, valores, ISS retido, líquido), com o XML
-  original a um clique. Baixa uma nota, as selecionadas ou todas da competência em ZIP.
+- **Resumo do ano**: 12 meses com prestadas, tomadas (quantidade e valor) e canceladas; clicar no mês abre as notas.
+  Substituiu o antigo "Radar fiscal" da aba Docs.
+- Clicar numa nota abre a **nota oficial (DANFSe em PDF)** dentro do sistema. Cada linha baixa o **PDF** ou o
+  **XML** (o XML é o documento fiscal e é o que o Fortes importa). ZIP das selecionadas ou de todas: XMLs.
+- PDF: `GET {NFSE_ADN_BASE_URL}{NFSE_ADN_DANFSE_PATH}{chave}` (padrão `https://adn.nfse.gov.br/danfse/{chave}`)
+  com o certificado A1 do cliente. A rota não está no manual de contribuintes do ADN (só no de municípios e em
+  relatos de integradores); por isso o caminho é configurável. Na primeira abertura o PDF é guardado em
+  `clientes/{id}/nfse-pdf/{chave}.pdf` e depois sai do disco, sem ir ao Portal. Portal fora do ar ou certificado
+  recusado: 502 com mensagem clara; o XML continua disponível.
 - O Portal Nacional não aceita pedido por mês: **Buscar novas notas** traz tudo o que é novo desde o último NSU
   e salva cada XML em Docs na hora, na competência da nota.
-- Os XMLs de NFS-e (`categoria = XML_NFSE`) não aparecem mais na lista geral da aba Docs; ficam no modal.
+- Os XMLs de NFS-e (`categoria = XML_NFSE`) não aparecem na aba Docs nem no "Baixar todos" de Docs; ficam na aba Notas.
 - Endpoints: `GET /clientes/{id}/nfse/competencias`, `GET /clientes/{id}/nfse/notas?competencia=AAAA-MM`,
-  `GET /clientes/{id}/nfse/notas/{notaId}/xml[?download=true]` e
+  `GET /clientes/{id}/nfse/notas/{notaId}/xml[?download=true]`,
+  `GET /clientes/{id}/nfse/notas/{notaId}/pdf[?download=true]` e
   `GET /clientes/{id}/nfse-xml/zip?competencia=AAAA-MM[&ids=1,2]`.
 - Dentro do ZIP: `prestadas/` (o cliente emitiu), `tomadas/` (o cliente contratou), `outras/` (intermediário)
   e `canceladas/`. Entram as NFS-e do ADN e as importadas por upload que tenham o XML em Docs.
-- Exige `CLIENTES_VISUALIZAR` e alçada; a nota pedida tem de ser do cliente da URL. Download (ZIP ou XML) vai para
+- Exige `CLIENTES_VISUALIZAR` e alçada; a nota pedida tem de ser do cliente da URL. Download (ZIP, XML ou PDF) vai para
   o `audit_log`; só abrir a nota não vai. Sem notas: resposta 204.
 - O download de todos os clientes de uma vez foi retirado (10/12/2026).
 

@@ -58,6 +58,9 @@ nfse:
   adn:
     # Distribuição de NFS-e do Portal Nacional. Produção restrita: https://adn.producaorestrita.nfse.gov.br
     base-url: ${NFSE_ADN_BASE_URL:https://adn.nfse.gov.br}
+    # PDF oficial (DANFSe) por chave de acesso: {base-url}{danfse-path}{chave}. Configurável porque a rota
+    # não está no manual de contribuintes; se o Portal mudar, troca-se pela variável sem novo deploy de código.
+    danfse-path: ${NFSE_ADN_DANFSE_PATH:/danfse/}
     # Job de hora em hora (desligado por padrão; a busca manual pela tela funciona mesmo desligado).
     agendamento-ativo: ${NFSE_ADN_AGENDAMENTO:false}
     cron: ${NFSE_ADN_CRON:0 17 * * * *}

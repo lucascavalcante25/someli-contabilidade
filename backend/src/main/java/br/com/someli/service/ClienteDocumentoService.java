@@ -231,8 +231,23 @@ public class ClienteDocumentoService {
         return java.util.Optional.of(filePath);
     }
 
+    /**
+     * Arquivo interno do sistema (ex.: cache do PDF oficial da NFS-e), fora da tabela de documentos.
+     * O caminho relativo é montado por quem chama só com dígitos; aqui só se garante que fica na pasta de uploads.
+     */
+    public Path arquivoInterno(Long clienteId, String pasta, String nome) {
+        Path p = basePath.resolve("clientes").resolve(clienteId.toString()).resolve(pasta).resolve(nome).normalize();
+        if (!p.startsWith(basePath.resolve("clientes").resolve(clienteId.toString()))) {
+            throw new RegraNegocioException("Caminho inválido");
+        }
+        return p;
+    }
+
     public byte[] obterZipTodos(Long clienteId) throws IOException {
-        List<ClienteDocumento> docs = listarPorCliente(clienteId);
+        // XMLs de NFS-e têm aba e ZIP próprios (por competência); aqui só os documentos do escritório.
+        List<ClienteDocumento> docs = listarPorCliente(clienteId).stream()
+                .filter(d -> !"XML_NFSE".equals(d.getCategoria()))
+                .toList();
         if (docs.isEmpty()) {
             return new byte[0];
         }

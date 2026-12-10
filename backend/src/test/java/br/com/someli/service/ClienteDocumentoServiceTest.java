@@ -45,7 +45,7 @@ class ClienteDocumentoServiceTest {
         documento.setId(1L);
         documento.setCliente(cliente);
         documento.setUrlArquivo("doc.txt");
-        when(documentoRepository.findById(1L)).thenReturn(Optional.of(documento));
+        org.mockito.Mockito.lenient().when(documentoRepository.findById(1L)).thenReturn(Optional.of(documento));
     }
 
     @Test
@@ -60,5 +60,32 @@ class ClienteDocumentoServiceTest {
     @Test
     void obterArquivo_comAlcada_devolveArquivo() throws Exception {
         assertThat(service.obterArquivo(1L).exists()).isTrue();
+    }
+
+    @Test
+    void zipDeTodos_naoLevaOsXmlsDeNotas_queFicamNaAbaNotasFiscais() throws Exception {
+        Files.writeString(dir.resolve("nota.xml"), "<NFSe/>");
+        documento.setNomeArquivo("contrato.txt");
+        ClienteDocumento xml = new ClienteDocumento();
+        xml.setId(2L);
+        xml.setCategoria("XML_NFSE");
+        xml.setNomeArquivo("nota.xml");
+        xml.setUrlArquivo("nota.xml");
+        when(documentoRepository.findByClienteIdOrderByDataUploadDesc(7L)).thenReturn(java.util.List.of(documento, xml));
+
+        byte[] zip = service.obterZipTodos(7L);
+
+        java.util.List<String> nomes = new java.util.ArrayList<>();
+        try (var in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip))) {
+            for (var e = in.getNextEntry(); e != null; e = in.getNextEntry()) nomes.add(e.getName());
+        }
+        assertThat(nomes).containsExactly("contrato.txt");
+    }
+
+    @Test
+    void arquivoInterno_naoSaiDaPastaDoCliente() {
+        assertThat(service.arquivoInterno(7L, "nfse-pdf", "123.pdf").startsWith(dir.toAbsolutePath().normalize())).isTrue();
+        assertThatThrownBy(() -> service.arquivoInterno(7L, "nfse-pdf", "../../8/segredo.pdf"))
+                .isInstanceOf(br.com.someli.exception.RegraNegocioException.class);
     }
 }

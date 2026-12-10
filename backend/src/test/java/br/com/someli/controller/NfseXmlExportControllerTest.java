@@ -4,6 +4,7 @@ import br.com.someli.config.SecurityConfig;
 import br.com.someli.exception.AcessoNegadoException;
 import br.com.someli.security.JwtAuthenticationFilter;
 import br.com.someli.security.JwtService;
+import br.com.someli.service.NfseDanfseService;
 import br.com.someli.service.NfseXmlExportService;
 import br.com.someli.service.UsuarioService;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,7 @@ class NfseXmlExportControllerTest {
     @MockBean private JwtService jwtService;
     @MockBean private UsuarioService usuarioService;
     @MockBean private NfseXmlExportService service;
+    @MockBean private NfseDanfseService danfseService;
 
     @TempDir Path tmp;
 
@@ -49,7 +51,8 @@ class NfseXmlExportControllerTest {
         mockMvc.perform(get("/clientes/7/nfse/competencias")).andExpect(status().isForbidden());
         mockMvc.perform(get("/clientes/7/nfse/notas").param("competencia", "2026-11")).andExpect(status().isForbidden());
         mockMvc.perform(get("/clientes/7/nfse/notas/1/xml")).andExpect(status().isForbidden());
-        verifyNoInteractions(service);
+        mockMvc.perform(get("/clientes/7/nfse/notas/1/pdf")).andExpect(status().isForbidden());
+        verifyNoInteractions(service, danfseService);
     }
 
     @Test
@@ -60,6 +63,8 @@ class NfseXmlExportControllerTest {
         when(service.competencias(anyLong())).thenThrow(negado);
         when(service.notas(anyLong(), anyString())).thenThrow(negado);
         when(service.arquivoXml(anyLong(), anyLong(), anyBoolean())).thenThrow(negado);
+        when(danfseService.pdf(anyLong(), anyLong(), anyBoolean())).thenThrow(negado);
+        mockMvc.perform(get("/clientes/7/nfse/notas/1/pdf")).andExpect(status().isForbidden());
         mockMvc.perform(get("/clientes/7/nfse-xml/zip").param("competencia", "2026-11")).andExpect(status().isForbidden());
         mockMvc.perform(get("/clientes/7/nfse/competencias")).andExpect(status().isForbidden());
         mockMvc.perform(get("/clientes/7/nfse/notas").param("competencia", "2026-11")).andExpect(status().isForbidden());
@@ -116,5 +121,29 @@ class NfseXmlExportControllerTest {
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"));
         mockMvc.perform(get("/clientes/7/nfse/notas/1/xml").param("download", "true"))
                 .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.startsWith("attachment")));
+    }
+
+    @Test
+    @WithMockUser
+    void pdf_inlineParaVer_attachmentParaBaixar() throws Exception {
+        when(danfseService.pdf(eq(7L), eq(1L), anyBoolean()))
+                .thenReturn(new NfseDanfseService.Pdf("NFSe_69_123.pdf", "%PDF-1.7".getBytes()));
+        mockMvc.perform(get("/clientes/7/nfse/notas/1/pdf"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("application/pdf"))
+                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.startsWith("inline")));
+        mockMvc.perform(get("/clientes/7/nfse/notas/1/pdf").param("download", "true"))
+                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.startsWith("attachment")));
+    }
+
+    @Test
+    @WithMockUser
+    void pdf_portalFora_502ComMensagem() throws Exception {
+        when(danfseService.pdf(anyLong(), anyLong(), anyBoolean())).thenThrow(new br.com.someli.exception.ExternalApiException(
+                org.springframework.http.HttpStatus.BAD_GATEWAY, "Portal Nacional indisponível"));
+        mockMvc.perform(get("/clientes/7/nfse/notas/1/pdf"))
+                .andExpect(status().isBadGateway())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value("Portal Nacional indisponível"));
     }
 }

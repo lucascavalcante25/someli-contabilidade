@@ -46,10 +46,15 @@ export function carregarNotas(clienteId: string, competencia: string) {
   return requisicao<NfseNota[]>(`${base(clienteId)}/notas?competencia=${encodeURIComponent(competencia)}`);
 }
 
-async function buscarXml(clienteId: string, notaId: number, download: boolean): Promise<Response> {
+async function buscarArquivo(
+  clienteId: string,
+  notaId: number,
+  formato: 'xml' | 'pdf',
+  download: boolean,
+): Promise<Response> {
   let response: Response;
   try {
-    response = await apiFetch(`${base(clienteId)}/notas/${notaId}/xml${download ? '?download=true' : ''}`);
+    response = await apiFetch(`${base(clienteId)}/notas/${notaId}/${formato}${download ? '?download=true' : ''}`);
   } catch {
     throw new ErroNfse('Sem conexão com o servidor. Verifique a internet e tente de novo.', 'rede');
   }
@@ -66,96 +71,28 @@ async function buscarXml(clienteId: string, notaId: number, download: boolean): 
 
 /** Só para ver na tela: não vai ao audit_log como download. */
 export async function carregarXmlNota(clienteId: string, notaId: number): Promise<string> {
-  return (await buscarXml(clienteId, notaId, false)).text();
+  return (await buscarArquivo(clienteId, notaId, 'xml', false)).text();
 }
 
-export async function baixarXmlNota(
+/** PDF oficial (DANFSe) para mostrar no sistema. */
+export async function carregarPdfNota(clienteId: string, notaId: number): Promise<Blob> {
+  const blob = await (await buscarArquivo(clienteId, notaId, 'pdf', false)).blob();
+  return blob.type === 'application/pdf' ? blob : new Blob([await blob.arrayBuffer()], { type: 'application/pdf' });
+}
+
+function nomeArquivo(nota: Pick<NfseNota, 'id' | 'chaveAcesso' | 'numero'>, ext: 'xml' | 'pdf') {
+  const numero = nota.numero ? `${nota.numero}_` : '';
+  return `NFSe_${numero}${nota.chaveAcesso ?? nota.id}.${ext}`;
+}
+
+export async function baixarArquivoNota(
   clienteId: string,
   nota: Pick<NfseNota, 'id' | 'chaveAcesso' | 'numero'>,
+  formato: 'xml' | 'pdf',
   salvar: (blob: Blob, nome: string) => void,
 ): Promise<void> {
-  const response = await buscarXml(clienteId, nota.id, true);
-  const nome = `NFSe_${nota.chaveAcesso ?? nota.numero ?? nota.id}.xml`;
-  salvar(await response.blob(), nome);
-}
-
-// ---- Leitura do XML da NFS-e nacional ----
-
-export interface Pessoa {
-  documento: string | null;
-  nome: string | null;
-}
-
-export interface NfseLida {
-  numero: string | null;
-  chave: string | null;
-  emissao: string | null;
-  competencia: string | null;
-  municipio: string | null;
-  prestador: Pessoa;
-  tomador: Pessoa;
-  servico: string | null;
-  codigoServico: string | null;
-  descricao: string | null;
-  valorServico: number | null;
-  baseCalculo: number | null;
-  aliquota: number | null;
-  iss: number | null;
-  issRetido: boolean;
-  retencoes: number | null;
-  valorLiquido: number | null;
-}
-
-function primeiro(raiz: Element | Document | null | undefined, nome: string): Element | null {
-  if (!raiz) return null;
-  return raiz.getElementsByTagNameNS('*', nome)[0] ?? null;
-}
-
-function texto(raiz: Element | Document | null | undefined, nome: string): string | null {
-  const t = primeiro(raiz, nome)?.textContent?.trim();
-  return t ? t : null;
-}
-
-function numero(raiz: Element | Document | null | undefined, nome: string): number | null {
-  const t = texto(raiz, nome);
-  if (t == null) return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
-}
-
-function pessoa(el: Element | null): Pessoa {
-  return { documento: texto(el, 'CNPJ') ?? texto(el, 'CPF'), nome: texto(el, 'xNome') };
-}
-
-/** Campos da NFS-e para mostrar como nota. Texto só via textContent: nada do XML vira HTML. */
-export function lerNfse(xml: string): NfseLida | null {
-  const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  if (doc.getElementsByTagName('parsererror').length > 0) return null;
-  const inf = primeiro(doc, 'infNFSe');
-  if (!inf) return null;
-  const dps = primeiro(inf, 'infDPS');
-  const emit = primeiro(inf, 'emit');
-  const valoresNota = Array.from(inf.children).find((c) => c.localName === 'valores') ?? null;
-  const valoresDps = primeiro(dps, 'valores');
-  return {
-    numero: texto(inf, 'nNFSe'),
-    chave: inf.getAttribute('Id')?.replace(/^NFS/, '') || null,
-    emissao: texto(dps, 'dhEmi') ?? texto(inf, 'dhProc'),
-    competencia: texto(dps, 'dCompet'),
-    municipio: texto(inf, 'xLocEmi'),
-    prestador: emit ? pessoa(emit) : pessoa(primeiro(dps, 'prest')),
-    tomador: pessoa(primeiro(dps, 'toma')),
-    servico: texto(inf, 'xTribNac'),
-    codigoServico: texto(dps, 'cTribNac'),
-    descricao: texto(dps, 'xDescServ'),
-    valorServico: numero(valoresDps, 'vServ'),
-    baseCalculo: numero(valoresNota, 'vBC'),
-    aliquota: numero(valoresNota, 'pAliqAplic') ?? numero(valoresDps, 'pAliq'),
-    iss: numero(valoresNota, 'vISSQN'),
-    issRetido: texto(valoresDps, 'tpRetISSQN') === '2',
-    retencoes: numero(valoresNota, 'vTotalRet'),
-    valorLiquido: numero(valoresNota, 'vLiq'),
-  };
+  const response = await buscarArquivo(clienteId, nota.id, formato, true);
+  salvar(await response.blob(), nomeArquivo(nota, formato));
 }
 
 export function formatarDocumento(doc: string | null | undefined): string {
@@ -180,4 +117,42 @@ export function contarPorPapel(notas: Pick<NfseNota, 'papel'>[]): Record<FiltroP
   const r: Record<FiltroPapel, number> = { TODAS: notas.length, PRESTADA: 0, TOMADA: 0, CANCELADA: 0, OUTRA: 0 };
   for (const n of notas) r[n.papel] += 1;
   return r;
+}
+
+export interface LinhaResumo {
+  competencia: string;
+  prestadas: number;
+  tomadas: number;
+  canceladas: number;
+  valorPrestadas: number;
+  valorTomadas: number;
+}
+
+/** Os 12 meses do ano (zerados onde não há notas) e o total do ano; canceladas fora dos valores. */
+export function resumoDoAno(lista: NfseCompetencia[], ano: number): { meses: LinhaResumo[]; total: LinhaResumo } {
+  const porMes = new Map(lista.map((c) => [c.competencia, c]));
+  const meses = Array.from({ length: 12 }, (_, i) => {
+    const competencia = `${ano}-${String(i + 1).padStart(2, '0')}`;
+    const c = porMes.get(competencia);
+    return {
+      competencia,
+      prestadas: c?.prestadas ?? 0,
+      tomadas: c?.tomadas ?? 0,
+      canceladas: c?.canceladas ?? 0,
+      valorPrestadas: c?.valorPrestadas ?? 0,
+      valorTomadas: c?.valorTomadas ?? 0,
+    };
+  });
+  const total = meses.reduce(
+    (t, m) => ({
+      competencia: String(ano),
+      prestadas: t.prestadas + m.prestadas,
+      tomadas: t.tomadas + m.tomadas,
+      canceladas: t.canceladas + m.canceladas,
+      valorPrestadas: t.valorPrestadas + m.valorPrestadas,
+      valorTomadas: t.valorTomadas + m.valorTomadas,
+    }),
+    { competencia: String(ano), prestadas: 0, tomadas: 0, canceladas: 0, valorPrestadas: 0, valorTomadas: 0 },
+  );
+  return { meses, total };
 }

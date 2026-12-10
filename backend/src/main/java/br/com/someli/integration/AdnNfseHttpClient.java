@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -21,10 +22,45 @@ import java.time.Duration;
 @Component
 public class AdnNfseHttpClient implements AdnNfseClient {
 
-    private final String baseUrl;
+    /** Teto do PDF lido do ADN: um DANFSe tem dezenas de KB. */
+    static final int TAMANHO_MAXIMO_PDF = 5 * 1024 * 1024;
 
-    public AdnNfseHttpClient(@Value("${nfse.adn.base-url:https://adn.nfse.gov.br}") String baseUrl) {
+    private final String baseUrl;
+    private final String caminhoDanfse;
+
+    public AdnNfseHttpClient(@Value("${nfse.adn.base-url:https://adn.nfse.gov.br}") String baseUrl,
+                             @Value("${nfse.adn.danfse-path:/danfse/}") String caminhoDanfse) {
         this.baseUrl = baseUrl.replaceAll("/+$", "");
+        String c = caminhoDanfse.startsWith("/") ? caminhoDanfse : "/" + caminhoDanfse;
+        this.caminhoDanfse = c.endsWith("/") ? c : c + "/";
+    }
+
+    @Override
+    public AdnArquivo baixarDanfse(KeyStore certificado, char[] senha, String chaveAcesso)
+            throws IOException, InterruptedException {
+        if (!chaveAcesso.matches("\\d{44,60}")) {
+            throw new IllegalArgumentException("Chave de acesso inválida");
+        }
+        HttpClient http = HttpClient.newBuilder()
+                .sslContext(sslContext(certificado, senha))
+                .connectTimeout(Duration.ofSeconds(15))
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .build();
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + caminhoDanfse + chaveAcesso))
+                .header("Accept", "application/pdf")
+                .timeout(Duration.ofSeconds(60))
+                .GET()
+                .build();
+        HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        byte[] corpo;
+        try (InputStream in = response.body()) {
+            corpo = in.readNBytes(TAMANHO_MAXIMO_PDF + 1);
+        }
+        if (corpo.length > TAMANHO_MAXIMO_PDF) {
+            throw new IOException("PDF do ADN acima do limite");
+        }
+        return new AdnArquivo(response.statusCode(), corpo, response.headers().firstValue("Content-Type").orElse(null));
     }
 
     @Override

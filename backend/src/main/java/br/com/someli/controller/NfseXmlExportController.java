@@ -2,6 +2,7 @@ package br.com.someli.controller;
 
 import br.com.someli.dto.NfseCompetenciaDTO;
 import br.com.someli.dto.NfseNotaDTO;
+import br.com.someli.service.NfseDanfseService;
 import br.com.someli.service.NfseXmlExportService;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -22,9 +23,27 @@ import java.util.List;
 public class NfseXmlExportController {
 
     private final NfseXmlExportService service;
+    private final NfseDanfseService danfseService;
 
-    public NfseXmlExportController(NfseXmlExportService service) {
+    public NfseXmlExportController(NfseXmlExportService service, NfseDanfseService danfseService) {
         this.service = service;
+        this.danfseService = danfseService;
+    }
+
+    /** PDF oficial (DANFSe). download=false abre no navegador; true baixa e registra no audit_log. */
+    @GetMapping("/clientes/{clienteId}/nfse/notas/{notaId}/pdf")
+    public ResponseEntity<byte[]> pdf(@PathVariable Long clienteId, @PathVariable Long notaId,
+                                      @RequestParam(value = "download", defaultValue = "false") boolean download)
+            throws IOException {
+        NfseDanfseService.Pdf pdf = danfseService.pdf(clienteId, notaId, download);
+        ContentDisposition disposicao = (download ? ContentDisposition.attachment() : ContentDisposition.inline())
+                .filename(pdf.nome(), StandardCharsets.UTF_8)
+                .build();
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposicao.toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(pdf.conteudo());
     }
 
     @GetMapping("/clientes/{clienteId}/nfse/competencias")

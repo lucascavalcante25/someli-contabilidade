@@ -7,56 +7,12 @@ import { ErroNfse } from './nfseAdn';
 import {
   anosDasCompetencias,
   carregarXmlNota,
+  carregarPdfNota,
   contarPorPapel,
   formatarDocumento,
-  lerNfse,
+  resumoDoAno,
   type NfseNota,
 } from './nfseNotas';
-
-// Layout nacional (versão 1.02), dados fictícios.
-const XML = `<?xml version="1.0" encoding="utf-8"?><NFSe versao="1.02" xmlns="http://www.sped.fazenda.gov.br/nfse">
-<infNFSe Id="NFS23044002211222333000181000000000006926127000084">
-<xLocEmi>Fortaleza</xLocEmi><nNFSe>69</nNFSe><xTribNac>Odontologia.</xTribNac><cStat>100</cStat>
-<dhProc>2026-12-09T13:45:04-03:00</dhProc>
-<emit><CNPJ>11222333000181</CNPJ><xNome>CLINICA EXEMPLO LTDA</xNome></emit>
-<valores><vBC>2864.01</vBC><pAliqAplic>2.69</pAliqAplic><vISSQN>77.04</vISSQN><vTotalRet>77.04</vTotalRet><vLiq>2786.97</vLiq></valores>
-<DPS versao="1.02"><infDPS Id="DPS1"><dhEmi>2026-12-09T13:45:03-03:00</dhEmi><dCompet>2026-12-09</dCompet>
-<prest><CNPJ>11222333000181</CNPJ></prest>
-<toma><CNPJ>99888777000166</CNPJ><xNome>HOSPITAL EXEMPLO LTDA</xNome></toma>
-<serv><cServ><cTribNac>041201</cTribNac><xDescServ>Atendimento odontológico</xDescServ></cServ></serv>
-<valores><vServPrest><vServ>2864.01</vServ></vServPrest><trib><tribMun><tpRetISSQN>2</tpRetISSQN></tribMun></trib></valores>
-</infDPS></DPS></infNFSe></NFSe>`;
-
-describe('lerNfse', () => {
-  it('extrai os campos da NFS-e nacional', () => {
-    const n = lerNfse(XML);
-    expect(n).not.toBeNull();
-    expect(n).toMatchObject({
-      numero: '69',
-      chave: '23044002211222333000181000000000006926127000084',
-      emissao: '2026-12-09T13:45:03-03:00',
-      competencia: '2026-12-09',
-      municipio: 'Fortaleza',
-      prestador: { documento: '11222333000181', nome: 'CLINICA EXEMPLO LTDA' },
-      tomador: { documento: '99888777000166', nome: 'HOSPITAL EXEMPLO LTDA' },
-      servico: 'Odontologia.',
-      codigoServico: '041201',
-      descricao: 'Atendimento odontológico',
-      valorServico: 2864.01,
-      baseCalculo: 2864.01,
-      aliquota: 2.69,
-      iss: 77.04,
-      issRetido: true,
-      retencoes: 77.04,
-      valorLiquido: 2786.97,
-    });
-  });
-
-  it('XML que não é NFS-e devolve null', () => {
-    expect(lerNfse('<html><body>x</body></html>')).toBeNull();
-    expect(lerNfse('não é xml')).toBeNull();
-  });
-});
 
 describe('formatarDocumento', () => {
   it('CNPJ e CPF com máscara; vazio vira traço', () => {
@@ -86,6 +42,42 @@ describe('contarPorPapel', () => {
       CANCELADA: 1,
       OUTRA: 0,
     });
+  });
+});
+
+describe('resumoDoAno', () => {
+  it('12 meses do ano, com zeros onde não há notas', () => {
+    const r = resumoDoAno(
+      [
+        { competencia: '2026-11', prestadas: 55, tomadas: 4, canceladas: 1, outras: 0, valorPrestadas: 100, valorTomadas: 9 },
+        { competencia: '2025-11', prestadas: 1, tomadas: 0, canceladas: 0, outras: 0, valorPrestadas: 5, valorTomadas: 0 },
+      ],
+      2026,
+    );
+    expect(r.meses).toHaveLength(12);
+    expect(r.meses[10]).toMatchObject({ competencia: '2026-11', prestadas: 55, tomadas: 4, canceladas: 1 });
+    expect(r.meses[0]).toMatchObject({ competencia: '2026-01', prestadas: 0, valorPrestadas: 0 });
+    expect(r.total).toMatchObject({ prestadas: 55, tomadas: 4, canceladas: 1, valorPrestadas: 100, valorTomadas: 9 });
+  });
+});
+
+describe('carregarPdfNota', () => {
+  beforeEach(() => {
+    apiFetchMock.mockReset();
+  });
+
+  it('busca o PDF oficial para ver, sem registrar download', async () => {
+    apiFetchMock.mockResolvedValue(new Response('%PDF-1.7', { status: 200, headers: { 'Content-Type': 'application/pdf' } }));
+    const blob = await carregarPdfNota('7', 3);
+    expect(await blob.text()).toBe('%PDF-1.7');
+    expect(apiFetchMock.mock.calls[0][0]).toMatch(/\/clientes\/7\/nfse\/notas\/3\/pdf$/);
+  });
+
+  it('Portal fora do ar: mensagem do servidor', async () => {
+    apiFetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ message: 'Portal Nacional indisponível' }), { status: 502 }),
+    );
+    await expect(carregarPdfNota('7', 3)).rejects.toEqual(new ErroNfse('Portal Nacional indisponível', 'servidor'));
   });
 });
 

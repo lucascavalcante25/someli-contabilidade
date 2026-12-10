@@ -1,4 +1,4 @@
-import { Download, Eye, Loader2 } from 'lucide-react';
+import { Download, Loader2 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 import { formatarData } from '@/lib/nfseAdn';
@@ -28,8 +28,8 @@ interface Props {
   selecionadas: Set<number>;
   onSelecionar: (ids: number[], marcar: boolean) => void;
   onAbrir: (nota: NfseNota) => void;
-  onBaixar: (nota: NfseNota) => void;
-  baixandoId: number | null;
+  onBaixar: (nota: NfseNota, formato: 'pdf' | 'xml') => void;
+  baixando: Baixando;
 }
 
 function Papel({ papel }: { papel: PapelNfse }) {
@@ -40,29 +40,31 @@ function Papel({ papel }: { papel: PapelNfse }) {
   );
 }
 
-function Acoes({ nota, onAbrir, onBaixar, baixando }: { nota: NfseNota; onAbrir: () => void; onBaixar: () => void; baixando: boolean }) {
+export type Baixando = { id: number; formato: 'pdf' | 'xml' } | null;
+
+function Acoes({ nota, onBaixar, baixando }: { nota: NfseNota; onBaixar: (formato: 'pdf' | 'xml') => void; baixando: Baixando }) {
+  const botao = (formato: 'pdf' | 'xml') => {
+    const ativo = baixando?.id === nota.id && baixando.formato === formato;
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onBaixar(formato);
+        }}
+        disabled={baixando !== null || (formato === 'xml' && !nota.temXml)}
+        className="flex items-center gap-1 rounded border border-input px-2 py-1 text-[11px] font-medium uppercase text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+        aria-label={`Baixar o ${formato.toUpperCase()} da nota ${nota.numero ?? ''}`}
+      >
+        {ativo ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
+        {formato}
+      </button>
+    );
+  };
   return (
     <div className="flex items-center justify-end gap-1">
-      <button
-        type="button"
-        onClick={onAbrir}
-        disabled={!nota.temXml}
-        className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
-        aria-label={`Abrir a nota ${nota.numero ?? ''}`}
-        title="Abrir no sistema"
-      >
-        <Eye size={15} />
-      </button>
-      <button
-        type="button"
-        onClick={onBaixar}
-        disabled={!nota.temXml || baixando}
-        className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
-        aria-label={`Baixar o XML da nota ${nota.numero ?? ''}`}
-        title="Baixar XML"
-      >
-        {baixando ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
-      </button>
+      {botao('pdf')}
+      {botao('xml')}
     </div>
   );
 }
@@ -76,7 +78,7 @@ export default function ListaNotasNfse({
   onSelecionar,
   onAbrir,
   onBaixar,
-  baixandoId,
+  baixando,
 }: Props) {
   const contagem = contarPorPapel(notas);
   const visiveis = filtro === 'TODAS' ? notas : notas.filter((n) => n.papel === filtro);
@@ -121,13 +123,13 @@ export default function ListaNotasNfse({
               <th className="px-2 py-2 text-left font-medium">Tipo</th>
               <th className="px-2 py-2 text-left font-medium">Tomador / prestador</th>
               <th className="px-2 py-2 text-right font-medium">Valor</th>
-              <th className="w-20 px-2 py-2" />
+              <th className="w-28 px-2 py-2 text-right font-medium">Baixar</th>
             </tr>
           </thead>
           <tbody>
             {visiveis.map((n) => (
-              <tr key={n.id} className="border-t hover:bg-muted/30">
-                <td className="px-3 py-1.5">
+              <tr key={n.id} className="cursor-pointer border-t hover:bg-muted/30" onClick={() => onAbrir(n)}>
+                <td className="px-3 py-1.5" onClick={(e) => e.stopPropagation()}>
                   <Checkbox
                     checked={selecionadas.has(n.id)}
                     onCheckedChange={(v) => onSelecionar([n.id], v === true)}
@@ -136,16 +138,14 @@ export default function ListaNotasNfse({
                   />
                 </td>
                 <td className="px-2 py-1.5 font-medium tabular-nums">
-                  <button type="button" className="hover:underline disabled:no-underline" onClick={() => onAbrir(n)} disabled={!n.temXml}>
-                    {n.numero ?? '—'}
-                  </button>
+                  {n.numero ?? '—'}
                 </td>
                 <td className="px-2 py-1.5 tabular-nums">{formatarData(n.dataEmissao)}</td>
                 <td className="px-2 py-1.5"><Papel papel={n.papel} /></td>
                 <td className="px-2 py-1.5 tabular-nums text-muted-foreground">{formatarDocumento(n.cnpjContraparte)}</td>
                 <td className="px-2 py-1.5 text-right tabular-nums">{formatarMoeda(n.valorTotal)}</td>
                 <td className="px-2 py-1.5">
-                  <Acoes nota={n} onAbrir={() => onAbrir(n)} onBaixar={() => onBaixar(n)} baixando={baixandoId === n.id} />
+                  <Acoes nota={n} onBaixar={(f) => onBaixar(n, f)} baixando={baixando} />
                 </td>
               </tr>
             ))}
@@ -172,7 +172,7 @@ export default function ListaNotasNfse({
               disabled={!n.temXml}
               aria-label={`Selecionar a nota ${n.numero ?? n.id}`}
             />
-            <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onAbrir(n)} disabled={!n.temXml}>
+            <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onAbrir(n)}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium tabular-nums">Nº {n.numero ?? '—'}</span>
                 <Papel papel={n.papel} />
@@ -182,7 +182,7 @@ export default function ListaNotasNfse({
               </p>
               <p className="text-sm font-medium tabular-nums">{formatarMoeda(n.valorTotal)}</p>
             </button>
-            <Acoes nota={n} onAbrir={() => onAbrir(n)} onBaixar={() => onBaixar(n)} baixando={baixandoId === n.id} />
+            <Acoes nota={n} onBaixar={(f) => onBaixar(n, f)} baixando={baixando} />
           </div>
         ))}
       </div>

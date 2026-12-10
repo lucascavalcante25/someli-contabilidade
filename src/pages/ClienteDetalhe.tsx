@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dataParaObrigacao, proximaDataPadrao, temDataPropria, type VencimentoPadrao } from '@/lib/vencimentoPadrao';
 import { useParams, useNavigate, Navigate } from 'react-router-dom';
-import { ArrowLeft, Plus, Pencil, Trash2, X, FileText, ClipboardList, File, Download, Loader2, PowerOff, Power, ListChecks, Shield, BadgeDollarSign, Radar, LayoutDashboard, Link2, KeyRound } from 'lucide-react';
+import { ArrowLeft, Plus, Pencil, Trash2, X, FileText, ClipboardList, File, Download, Loader2, PowerOff, Power, ListChecks, Shield, BadgeDollarSign, Receipt, LayoutDashboard, Link2, KeyRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -24,8 +24,7 @@ import HintTooltip from '@/components/shared/HintTooltip';
 import { cn } from '@/lib/utils';
 import { ENABLE_XML_IMPORT } from '@/lib/constants';
 import SolicitacoesDocumento from '@/components/clientes/SolicitacoesDocumento';
-import NfseAdnPanel from '@/components/clientes/NfseAdnPanel';
-import AtalhoNotasFiscais from '@/components/clientes/notas/AtalhoNotasFiscais';
+import NotasFiscaisPainel from '@/components/clientes/notas/NotasFiscaisPainel';
 import DocumentosTabela from '@/components/clientes/DocumentosTabela';
 import ResponsavelLegalContato from '@/components/clientes/ResponsavelLegalContato';
 import { ACEITOS_DOCUMENTO } from '@/lib/documentoPrevia';
@@ -134,22 +133,10 @@ interface Cliente {
   tags?: { id: number; nome: string; cor?: string }[];
 }
 
-interface RadarCompetencia {
-  competencia: string;
-  qtdEntrada: number;
-  qtdSaida: number;
-  qtdSemClassificacao: number;
-  valorEntrada: number;
-  valorSaida: number;
-  totalXml: number;
-  status: string;
-  observacao?: string;
-}
-
 export type ClienteDetalhePanelProps = {
   clienteId: number;
   variant?: 'page' | 'modal';
-  initialTab?: 'resumo' | 'dados' | 'obrigacoes' | 'ocorrencias' | 'documentos' | 'pedidos' | 'ficha';
+  initialTab?: 'resumo' | 'dados' | 'obrigacoes' | 'ocorrencias' | 'documentos' | 'notas' | 'pedidos' | 'ficha';
   onClose?: () => void;
   onEdit?: () => void;
 };
@@ -173,7 +160,6 @@ export function ClienteDetalhePanel({
   // XMLs da NFS-e ficam no modal de notas fiscais, não na lista geral de Docs.
   const documentosGerais = useMemo(() => documentos.filter((d) => d.categoria !== 'XML_NFSE'), [documentos]);
   const [ocorrencias, setOcorrencias] = useState<OcorrenciaItem[]>([]);
-  const [radar, setRadar] = useState<RadarCompetencia[]>([]);
   const [tagsCliente, setTagsCliente] = useState<{ id: number; nome: string; cor?: string }[]>([]);
   const [obrigacoesCatalogo, setObrigacoesCatalogo] = useState<Obrigacao[]>([]);
   const [loading, setLoading] = useState(true);
@@ -304,33 +290,6 @@ export function ClienteDetalhePanel({
     }
   }, [apiBaseUrl, id]);
 
-  const carregarRadar = useCallback(async () => {
-    if (!id) return;
-    try {
-      const res = await apiFetch(`${apiBaseUrl}/clientes/${id}/notas-fiscais/radar`, { headers: getAuthHeaders() });
-      if (!res.ok) {
-        setRadar([]);
-        return;
-      }
-      const data = await res.json();
-      setRadar(
-        (Array.isArray(data) ? data : []).map((r: any) => ({
-          competencia: String(r.competencia || ''),
-          qtdEntrada: Number(r.qtdEntrada ?? 0),
-          qtdSaida: Number(r.qtdSaida ?? 0),
-          qtdSemClassificacao: Number(r.qtdSemClassificacao ?? 0),
-          valorEntrada: Number(r.valorEntrada ?? 0),
-          valorSaida: Number(r.valorSaida ?? 0),
-          totalXml: Number(r.totalXml ?? 0),
-          status: String(r.status || 'SEM_XML'),
-          observacao: r.observacao ? String(r.observacao) : undefined,
-        })),
-      );
-    } catch {
-      setRadar([]);
-    }
-  }, [apiBaseUrl, id]);
-
   const carregarCatalogo = useCallback(async () => {
     try {
       const res = await apiFetch(`${apiBaseUrl}/obrigacoes`, { headers: getAuthHeaders() });
@@ -350,9 +309,8 @@ export function ClienteDetalhePanel({
     void carregarObrigacoes();
     void carregarDocumentos();
     void carregarOcorrencias();
-    void carregarRadar();
     void carregarCatalogo();
-  }, [carregarObrigacoes, carregarDocumentos, carregarOcorrencias, carregarRadar, carregarCatalogo]);
+  }, [carregarObrigacoes, carregarDocumentos, carregarOcorrencias, carregarCatalogo]);
 
   const handleSaveObrigacao = async (form: ClienteObrigacaoForm, clienteObrigacaoId?: number) => {
     if (!id) return;
@@ -763,8 +721,17 @@ export function ClienteDetalhePanel({
       ),
     },
     {
+      value: 'notas',
+      hint: 'NFS-e por ano e mês: nota oficial em PDF, XML, certificado e busca no Portal Nacional',
+      label: (
+        <>
+          <Receipt size={16} className="shrink-0" /> <span className="truncate">Notas</span>
+        </>
+      ),
+    },
+    {
       value: 'documentos',
-      hint: 'Arquivos compartilhados ou internos do cliente',
+      hint: 'Documentos do cliente guardados pelo escritório',
       label: (
         <>
           <File size={16} className="shrink-0" />{' '}
@@ -819,7 +786,7 @@ export function ClienteDetalhePanel({
         onValueChange={(v) => setTab(v as typeof tab)}
         className={cn('w-full min-w-0 max-w-full', isModal && 'flex min-h-0 flex-1 flex-col')}
       >
-        <TabsList className={cn('grid h-auto w-full shrink-0 grid-cols-3 sm:grid-cols-4 lg:grid-cols-7', isModal && 'sticky top-0 z-10')}>
+        <TabsList className={cn('grid h-auto w-full shrink-0 grid-cols-4 lg:grid-cols-8', isModal && 'sticky top-0 z-10')}>
           {tabItems.map((item) => (
             <HintTooltip key={item.value} content={item.hint}>
               {/* Wrapper: TooltipTrigger asChild não pode fundir data-state no TabsTrigger. */}
@@ -1152,88 +1119,12 @@ export function ClienteDetalhePanel({
           />
         </TabsContent>
 
+        <TabsContent value="notas" className="mt-4 focus-visible:outline-none">
+          {id && <NotasFiscaisPainel clienteId={id} />}
+        </TabsContent>
+
         <TabsContent value="documentos" className="mt-4">
           <div className="flex flex-col gap-4">
-            <NfseAdnPanel
-              clienteId={id}
-              mostrarZip={false}
-              onNotasAtualizadas={() => {
-                void carregarDocumentos();
-                void carregarRadar();
-              }}
-            />
-            <AtalhoNotasFiscais
-              clienteId={id ?? ''}
-              clienteNome={cliente.nomeFantasia || cliente.razaoSocial}
-              quantidade={documentos.length - documentosGerais.length}
-              onFechar={() => {
-                void carregarDocumentos();
-                void carregarRadar();
-              }}
-            />
-            {radar.length > 0 && (
-              <div className="card-surface p-4 space-y-3">
-                <div className="flex items-start gap-2">
-                  <Radar size={16} className="mt-0.5 text-primary shrink-0" />
-                  <div>
-                    <p className="text-sm font-semibold">Radar fiscal (XML importado)</p>
-                    <p className="text-xs text-muted-foreground">
-                      Resumo por competência a partir de XMLs já salvos — sem SEFAZ.
-                      {ENABLE_XML_IMPORT ? '' : ' Upload permanece desligado; só leitura dos dados existentes.'}
-                    </p>
-                  </div>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm min-w-[520px]">
-                    <thead>
-                      <tr className="bg-muted/40">
-                        <th className="label-text px-3 py-2 text-left">Competência</th>
-                        <th className="label-text px-3 py-2 text-right">Entradas</th>
-                        <th className="label-text px-3 py-2 text-right">Saídas</th>
-                        <th className="label-text px-3 py-2 text-right">XML</th>
-                        <th className="label-text px-3 py-2 text-left">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {radar.map((r) => (
-                        <tr key={r.competencia} className="border-t border-border">
-                          <td className="px-3 py-2 tabular-nums font-medium">{r.competencia}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">
-                            {r.qtdEntrada}
-                            {r.valorEntrada > 0 ? (
-                              <span className="block text-[10px] text-muted-foreground">{mascarar(formatCurrency(r.valorEntrada))}</span>
-                            ) : null}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums">
-                            {r.qtdSaida}
-                            {r.valorSaida > 0 ? (
-                              <span className="block text-[10px] text-muted-foreground">{mascarar(formatCurrency(r.valorSaida))}</span>
-                            ) : null}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums">{r.totalXml}</td>
-                          <td className="px-3 py-2">
-                            <span
-                              className={cn(
-                                'text-[10px] px-1.5 py-0.5 rounded font-medium',
-                                r.status === 'OK' && 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
-                                r.status === 'PARCIAL' && 'bg-warning/15 text-warning',
-                                r.status === 'SEM_XML' && 'bg-muted text-muted-foreground',
-                              )}
-                            >
-                              {r.status === 'SEM_XML' ? 'Faltou XML' : r.status === 'PARCIAL' ? 'Parcial' : 'OK'}
-                            </span>
-                            {r.observacao ? (
-                              <span className="block text-[10px] text-muted-foreground mt-0.5">{r.observacao}</span>
-                            ) : null}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
             <div className="flex flex-col gap-3">
               <DocumentoUploadForm
                 onUpload={handleUploadDocumento}
@@ -1257,7 +1148,7 @@ export function ClienteDetalhePanel({
                     />
                   </>
                 )}
-                {documentos.length > 0 && (
+                {documentosGerais.length > 0 && (
                   <button
                     onClick={() => void handleDownloadAllDocumentos()}
                     className="flex items-center gap-2 rounded-md border border-input bg-background px-4 py-2.5 text-sm font-medium hover:bg-muted shrink-0 sm:ml-auto"
