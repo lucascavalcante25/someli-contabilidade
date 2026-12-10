@@ -43,6 +43,7 @@ public class NfseXmlExportController {
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposicao.toString())
                 .header("X-Content-Type-Options", "nosniff")
+                .header("X-Danfse-Origem", pdf.origem())
                 .body(pdf.conteudo());
     }
 

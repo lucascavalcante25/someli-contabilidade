@@ -43,13 +43,13 @@ public class AdnNfseHttpClient implements AdnNfseClient {
         }
         HttpClient http = HttpClient.newBuilder()
                 .sslContext(sslContext(certificado, senha))
-                .connectTimeout(Duration.ofSeconds(15))
+                .connectTimeout(Duration.ofSeconds(8))
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + caminhoDanfse + chaveAcesso))
                 .header("Accept", "application/pdf")
-                .timeout(Duration.ofSeconds(60))
+                .timeout(Duration.ofSeconds(15))
                 .GET()
                 .build();
         HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());

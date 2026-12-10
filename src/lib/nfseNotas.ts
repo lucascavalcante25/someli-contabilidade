@@ -74,10 +74,18 @@ export async function carregarXmlNota(clienteId: string, notaId: number): Promis
   return (await buscarArquivo(clienteId, notaId, 'xml', false)).text();
 }
 
-/** PDF oficial (DANFSe) para mostrar no sistema. */
-export async function carregarPdfNota(clienteId: string, notaId: number): Promise<Blob> {
-  const blob = await (await buscarArquivo(clienteId, notaId, 'pdf', false)).blob();
-  return blob.type === 'application/pdf' ? blob : new Blob([await blob.arrayBuffer()], { type: 'application/pdf' });
+/**
+ * DANFSe para mostrar no sistema. geradoPeloSistema: o Portal Nacional não entregou o PDF oficial
+ * e o backend montou o documento a partir do XML.
+ */
+export async function carregarPdfNota(
+  clienteId: string,
+  notaId: number,
+): Promise<{ blob: Blob; geradoPeloSistema: boolean }> {
+  const response = await buscarArquivo(clienteId, notaId, 'pdf', false);
+  const bruto = await response.blob();
+  const blob = bruto.type === 'application/pdf' ? bruto : new Blob([await bruto.arrayBuffer()], { type: 'application/pdf' });
+  return { blob, geradoPeloSistema: response.headers.get('X-Danfse-Origem') === 'SISTEMA' };
 }
 
 function nomeArquivo(nota: Pick<NfseNota, 'id' | 'chaveAcesso' | 'numero'>, ext: 'xml' | 'pdf') {

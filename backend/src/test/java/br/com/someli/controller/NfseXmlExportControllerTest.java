@@ -127,11 +127,12 @@ class NfseXmlExportControllerTest {
     @WithMockUser
     void pdf_inlineParaVer_attachmentParaBaixar() throws Exception {
         when(danfseService.pdf(eq(7L), eq(1L), anyBoolean()))
-                .thenReturn(new NfseDanfseService.Pdf("NFSe_69_123.pdf", "%PDF-1.7".getBytes()));
+                .thenReturn(new NfseDanfseService.Pdf("NFSe_69_123.pdf", "%PDF-1.7".getBytes(), "SISTEMA"));
         mockMvc.perform(get("/clientes/7/nfse/notas/1/pdf"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("application/pdf"))
-                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.startsWith("inline")));
+                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.startsWith("inline")))
+                .andExpect(header().string("X-Danfse-Origem", "SISTEMA"));
         mockMvc.perform(get("/clientes/7/nfse/notas/1/pdf").param("download", "true"))
                 .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.startsWith("attachment")));
     }

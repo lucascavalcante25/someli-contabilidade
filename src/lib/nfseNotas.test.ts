@@ -67,9 +67,12 @@ describe('carregarPdfNota', () => {
   });
 
   it('busca o PDF oficial para ver, sem registrar download', async () => {
-    apiFetchMock.mockResolvedValue(new Response('%PDF-1.7', { status: 200, headers: { 'Content-Type': 'application/pdf' } }));
-    const blob = await carregarPdfNota('7', 3);
+    apiFetchMock.mockResolvedValue(
+      new Response('%PDF-1.7', { status: 200, headers: { 'Content-Type': 'application/pdf', 'X-Danfse-Origem': 'SISTEMA' } }),
+    );
+    const { blob, geradoPeloSistema } = await carregarPdfNota('7', 3);
     expect(await blob.text()).toBe('%PDF-1.7');
+    expect(geradoPeloSistema).toBe(true);
     expect(apiFetchMock.mock.calls[0][0]).toMatch(/\/clientes\/7\/nfse\/notas\/3\/pdf$/);
   });
 

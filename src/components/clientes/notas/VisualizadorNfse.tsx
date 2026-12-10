@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Download, ExternalLink, Loader2, WifiOff } from 'lucide-react';
+import { ArrowLeft, Download, ExternalLink, Info, Loader2, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ErroNfse } from '@/lib/nfseAdn';
 import { carregarPdfNota, type NfseNota } from '@/lib/nfseNotas';
@@ -16,12 +16,14 @@ interface Props {
 export default function VisualizadorNfse({ clienteId, nota, baixando, onVoltar, onBaixar }: Props) {
   const [url, setUrl] = useState<string | null>(null);
   const [erro, setErro] = useState<ErroNfse | null>(null);
+  const [gerado, setGerado] = useState(false);
 
   const carregar = useCallback(async () => {
     setErro(null);
     setUrl(null);
     try {
-      const blob = await carregarPdfNota(clienteId, nota.id);
+      const { blob, geradoPeloSistema } = await carregarPdfNota(clienteId, nota.id);
+      setGerado(geradoPeloSistema);
       setUrl(URL.createObjectURL(blob));
     } catch (e) {
       setErro(e instanceof ErroNfse ? e : new ErroNfse('Não foi possível abrir a nota.', 'servidor'));
@@ -65,7 +67,7 @@ export default function VisualizadorNfse({ clienteId, nota, baixando, onVoltar, 
 
       {!url && !erro && (
         <p className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
-          <Loader2 size={14} className="animate-spin" /> Abrindo a nota no Portal Nacional…
+          <Loader2 size={14} className="animate-spin" /> Abrindo a nota…
         </p>
       )}
 
@@ -77,6 +79,14 @@ export default function VisualizadorNfse({ clienteId, nota, baixando, onVoltar, 
             Tentar de novo
           </Button>
         </div>
+      )}
+
+      {url && gerado && (
+        <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+          <Info size={13} className="mt-0.5 shrink-0" />
+          O Portal Nacional não entregou o PDF agora; este foi montado pelo sistema a partir do XML oficial da nota, com os
+          mesmos dados e o QR Code de consulta.
+        </p>
       )}
 
       {url && (

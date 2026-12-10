@@ -28,7 +28,10 @@ e guarda o XML em Docs na competência da nota. Não emite nota e não manifesta
   com o certificado A1 do cliente. A rota não está no manual de contribuintes do ADN (só no de municípios e em
   relatos de integradores); por isso o caminho é configurável. Na primeira abertura o PDF é guardado em
   `clientes/{id}/nfse-pdf/{chave}.pdf` e depois sai do disco, sem ir ao Portal. Portal fora do ar ou certificado
-  recusado: 502 com mensagem clara; o XML continua disponível.
+  recusado: o sistema monta o DANFSe a partir do XML (`DanfseGerador`, PDFBox + ZXing), no layout do Portal,
+  com QR Code de consulta e tarja "NFS-e CANCELADA" quando for o caso; a tela mostra um aviso discreto
+  (cabeçalho `X-Danfse-Origem: SISTEMA`). O gerado não vai para o cache. Depois de uma falha, o Portal fica
+  10 minutos sem ser chamado (ele cai em blocos: em 10/12/2026 respondeu 503). Timeout do PDF: 8 s + 15 s.
 - O Portal Nacional não aceita pedido por mês: **Buscar novas notas** traz tudo o que é novo desde o último NSU
   e salva cada XML em Docs na hora, na competência da nota.
 - Os XMLs de NFS-e (`categoria = XML_NFSE`) não aparecem na aba Docs nem no "Baixar todos" de Docs; ficam na aba Notas.

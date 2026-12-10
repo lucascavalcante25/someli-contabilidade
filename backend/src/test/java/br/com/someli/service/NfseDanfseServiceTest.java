@@ -6,8 +6,6 @@ import br.com.someli.domain.NotaFiscalImport;
 import br.com.someli.domain.PermissaoCodigo;
 import br.com.someli.exception.AcessoNegadoException;
 import br.com.someli.exception.ClienteDocumentoNaoEncontradoException;
-import br.com.someli.exception.ExternalApiException;
-import br.com.someli.exception.RegraNegocioException;
 import br.com.someli.integration.AdnNfseClient;
 import br.com.someli.integration.AdnNfseClient.AdnArquivo;
 import br.com.someli.integration.CertificadoA1ReaderTest;
@@ -24,7 +22,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
-import org.springframework.http.HttpStatus;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -82,7 +79,13 @@ class NfseDanfseServiceTest {
         nota.setTipo("NFSE");
         nota.setNumero("69");
         nota.setChaveAcesso(CHAVE);
+        Files.createDirectories(base.resolve("clientes/7/2026-12"));
+        Files.writeString(base.resolve("clientes/7/2026-12/nota.xml"), br.com.someli.integration.DanfseGeradorTest.XML);
+        br.com.someli.domain.ClienteDocumento doc = new br.com.someli.domain.ClienteDocumento();
+        doc.setUrlArquivo("clientes/7/2026-12/nota.xml");
+        nota.setDocumento(doc);
         when(notaRepository.findComDocumentoById(1L)).thenReturn(Optional.of(nota));
+        NfseDanfseService.limparFalhaDoPortal();
 
         ClienteCertificadoArquivo cert = new ClienteCertificadoArquivo();
         cert.setCliente(cliente);
@@ -102,6 +105,7 @@ class NfseDanfseServiceTest {
         NfseDanfseService.Pdf pdf = service.pdf(7L, 1L, false);
 
         assertThat(pdf.conteudo()).isEqualTo(PDF);
+        assertThat(pdf.origem()).isEqualTo("PORTAL");
         assertThat(pdf.nome()).isEqualTo("NFSe_69_" + CHAVE + ".pdf");
         assertThat(Files.readAllBytes(cache())).isEqualTo(PDF);
         verify(authorizationService).requireCompanyAccess(7L);
@@ -117,42 +121,64 @@ class NfseDanfseServiceTest {
         verifyNoInteractions(adnClient);
     }
 
+    private void assertGeradoPeloSistema(NfseDanfseService.Pdf pdf) {
+        assertThat(pdf.origem()).isEqualTo("SISTEMA");
+        assertThat(new String(pdf.conteudo(), 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+        assertThat(pdf.conteudo()).isNotEqualTo(PDF);
+    }
+
     @Test
-    void portalDevolveAlgoQueNaoEPdf_erroSemGuardar() throws Exception {
+    void portalDevolveAlgoQueNaoEPdf_geraDoXml_eNaoGuardaNoCache() throws Exception {
         when(adnClient.baixarDanfse(any(), any(), eq(CHAVE)))
                 .thenReturn(new AdnArquivo(200, "<html>erro</html>".getBytes(), "text/html"));
 
-        assertThatThrownBy(() -> service.pdf(7L, 1L, false))
-                .isInstanceOf(ExternalApiException.class)
-                .satisfies(e -> assertThat(((ExternalApiException) e).getStatus()).isEqualTo(HttpStatus.BAD_GATEWAY));
+        assertGeradoPeloSistema(service.pdf(7L, 1L, false));
         assertThat(cache()).doesNotExist();
     }
 
     @Test
-    void portalForaDoAr_mensagemClara() throws Exception {
-        when(adnClient.baixarDanfse(any(), any(), eq(CHAVE))).thenReturn(new AdnArquivo(503, new byte[0], null));
-        assertThatThrownBy(() -> service.pdf(7L, 1L, false))
-                .isInstanceOf(ExternalApiException.class)
-                .hasMessageContaining("indisponível");
+    void portalForaDoAr_geraDoXml() throws Exception {
+        when(adnClient.baixarDanfse(any(), any(), eq(CHAVE))).thenReturn(new AdnArquivo(503, new byte[0], "text/html"));
+        assertGeradoPeloSistema(service.pdf(7L, 1L, false));
+    }
 
+    @Test
+    void portalComFalhaDeConexao_geraDoXml() throws Exception {
         when(adnClient.baixarDanfse(any(), any(), eq(CHAVE))).thenThrow(new IOException("timeout"));
-        assertThatThrownBy(() -> service.pdf(7L, 1L, false))
-                .isInstanceOf(ExternalApiException.class)
-                .hasMessageContaining("indisponível");
+        assertGeradoPeloSistema(service.pdf(7L, 1L, false));
     }
 
     @Test
-    void portalRecusaOCertificado_mensagemClara() throws Exception {
-        when(adnClient.baixarDanfse(any(), any(), eq(CHAVE))).thenReturn(new AdnArquivo(403, new byte[0], null));
-        assertThatThrownBy(() -> service.pdf(7L, 1L, false)).hasMessageContaining("certificado");
+    void depoisDeUmaFalha_naoInsisteNoPortalPorUnsMinutos() throws Exception {
+        when(adnClient.baixarDanfse(any(), any(), eq(CHAVE))).thenReturn(new AdnArquivo(503, new byte[0], null));
+        service.pdf(7L, 1L, false);
+        service.pdf(7L, 1L, false);
+        verify(adnClient, org.mockito.Mockito.times(1)).baixarDanfse(any(), any(), eq(CHAVE));
     }
 
     @Test
-    void semCertificado_pedeOEnvio() {
+    void semCertificado_geraDoXml() throws Exception {
+        when(certificadoRepository.findByClienteId(7L)).thenReturn(Optional.empty());
+        assertGeradoPeloSistema(service.pdf(7L, 1L, false));
+        verifyNoInteractions(adnClient);
+    }
+
+    @Test
+    void semXmlGuardado_eSemPortal_naoEncontrado() throws Exception {
+        nota.getDocumento().setUrlArquivo("clientes/7/nao-existe.xml");
         when(certificadoRepository.findByClienteId(7L)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.pdf(7L, 1L, false))
-                .isInstanceOf(RegraNegocioException.class)
-                .hasMessageContaining("certificado A1");
+                .isInstanceOf(ClienteDocumentoNaoEncontradoException.class);
+    }
+
+    @Test
+    void notaCancelada_geradaComTarja() throws Exception {
+        nota.setStatusParse("CANCELADA");
+        when(certificadoRepository.findByClienteId(7L)).thenReturn(Optional.empty());
+        NfseDanfseService.Pdf pdf = service.pdf(7L, 1L, false);
+        try (var doc = org.apache.pdfbox.Loader.loadPDF(pdf.conteudo())) {
+            assertThat(new org.apache.pdfbox.text.PDFTextStripper().getText(doc)).contains("CANCELADA");
+        }
     }
 
     @Test
@@ -162,9 +188,9 @@ class NfseDanfseServiceTest {
     }
 
     @Test
-    void chaveInvalida_naoMontaCaminhoNemChamaOPortal() {
+    void chaveInvalida_naoMontaCaminhoNemChamaOPortal_geraDoXml() throws Exception {
         nota.setChaveAcesso("../../etc/passwd");
-        assertThatThrownBy(() -> service.pdf(7L, 1L, false)).isInstanceOf(RegraNegocioException.class);
+        assertGeradoPeloSistema(service.pdf(7L, 1L, false));
         verifyNoInteractions(adnClient);
     }
 
