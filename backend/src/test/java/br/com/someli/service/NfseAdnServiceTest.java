@@ -2,7 +2,9 @@ package br.com.someli.service;
 
 import br.com.someli.domain.Cliente;
 import br.com.someli.domain.ClienteCertificadoArquivo;
+import br.com.someli.domain.EscritorioCertificado;
 import br.com.someli.domain.NfseSyncEstado;
+import br.com.someli.dto.EscritorioCertificadoDTO;
 import br.com.someli.domain.PermissaoCodigo;
 import br.com.someli.dto.NfseAdnStatusDTO;
 import br.com.someli.exception.AcessoNegadoException;
@@ -53,6 +55,7 @@ class NfseAdnServiceTest {
     @Mock private AuthorizationService authorizationService;
     @Mock private AuditLogService auditLogService;
     @Mock private NfseAdnSyncService syncService;
+    @Mock private EscritorioCertificadoService escritorioService;
 
     private final CertificadoCrypto crypto = new CertificadoCrypto(NfseAdnSyncServiceTest.CHAVE_MESTRA);
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-02T15:00:00Z"), ZoneId.of("America/Sao_Paulo"));
@@ -74,7 +77,7 @@ class NfseAdnServiceTest {
 
     private NfseAdnService novoService(CertificadoCrypto c) {
         return new NfseAdnService(clienteRepository, certificadoRepository, estadoRepository, notaRepository,
-                authorizationService, auditLogService, syncService, c, clock, true);
+                authorizationService, auditLogService, syncService, escritorioService, c, clock, true);
     }
 
     private static MockMultipartFile pfx(String fixture, String nome) throws IOException {
@@ -348,5 +351,116 @@ class NfseAdnServiceTest {
                 .doesNotContain("pfxCifrado", "senhaCifrada", "senha");
         verify(syncService, never()).sincronizar(any());
         verify(auditLogService, never()).registrar(anyString(), anyString(), anyString(), any(), any());
+    }
+
+    // ---------- modo de busca: procuração (certificado do escritório) ----------
+
+    private void comCertificadoDoEscritorio() {
+        EscritorioCertificado esc = new EscritorioCertificado();
+        esc.setTitular("PATRICIA TESTE");
+        when(escritorioService.carregar()).thenReturn(Optional.of(esc));
+        when(escritorioService.resumo(esc)).thenReturn(
+                new EscritorioCertificadoDTO.Certificado("E_CPF", "***.982.247-**", "PATRICIA TESTE", null, false, null));
+    }
+
+    @Test
+    void alterarModo_semPermissaoDeCertificado_nega() {
+        doThrow(new AcessoNegadoException("Sem permissão"))
+                .when(authorizationService).requirePermission(PermissaoCodigo.CERTIFICADO_A1_GERENCIAR);
+        assertThatThrownBy(() -> service.alterarModo(7L, "PROCURACAO")).isInstanceOf(AcessoNegadoException.class);
+        verify(estadoRepository, never()).save(any());
+    }
+
+    @Test
+    void alterarModo_semAlcada_nega() {
+        doThrow(new AcessoNegadoException("Sem alçada")).when(authorizationService).requireCompanyAccess(7L);
+        assertThatThrownBy(() -> service.alterarModo(7L, "PROCURACAO")).isInstanceOf(AcessoNegadoException.class);
+        verify(estadoRepository, never()).save(any());
+    }
+
+    @Test
+    void alterarModo_valorInvalido_recusa() {
+        assertThatThrownBy(() -> service.alterarModo(7L, "OUTRO")).isInstanceOf(RegraNegocioException.class);
+    }
+
+    @Test
+    void procuracao_semCertificadoDoEscritorio_avisaConfiguracoes() {
+        when(escritorioService.carregar()).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.alterarModo(7L, "PROCURACAO"))
+                .isInstanceOf(RegraNegocioException.class)
+                .hasMessageContaining("Configurações");
+    }
+
+    @Test
+    void procuracao_clienteDeOutraRaizSemA1_ligaABuscaSemChecarRaiz() {
+        comCertificadoDoEscritorio();
+        cliente.setCnpj("99888777000166");
+        when(certificadoRepository.findByClienteId(7L)).thenReturn(Optional.empty());
+
+        NfseAdnStatusDTO dto = service.alterarModo(7L, "PROCURACAO");
+
+        ArgumentCaptor<NfseSyncEstado> salvo = ArgumentCaptor.forClass(NfseSyncEstado.class);
+        verify(estadoRepository).save(salvo.capture());
+        assertThat(salvo.getValue().getModoBusca()).isEqualTo("PROCURACAO");
+        assertThat(salvo.getValue().isAtivo()).isTrue();
+        assertThat(salvo.getValue().getProximaConsulta()).isEqualTo(agora);
+        verify(auditLogService).registrar(eq("NFSE_ADN_MODO_PROCURACAO"), eq("Cliente"), eq("7"), any(), any());
+        assertThat(dto.modoBusca()).isEqualTo("PROCURACAO");
+        assertThat(dto.certificadoEscritorio().titular()).isEqualTo("PATRICIA TESTE");
+    }
+
+    @Test
+    void procuracao_clienteSemCnpj_recusa() {
+        comCertificadoDoEscritorio();
+        cliente.setCnpj(null);
+        assertThatThrownBy(() -> service.alterarModo(7L, "PROCURACAO"))
+                .isInstanceOf(RegraNegocioException.class)
+                .hasMessageContaining("CNPJ");
+    }
+
+    @Test
+    void voltarParaCertificadoDoCliente_semA1_pausaABusca() {
+        NfseSyncEstado e = comEstado(null);
+        e.setModoBusca("PROCURACAO");
+        when(certificadoRepository.findByClienteId(7L)).thenReturn(Optional.empty());
+
+        service.alterarModo(7L, "CERTIFICADO_CLIENTE");
+
+        assertThat(e.getModoBusca()).isEqualTo("CERTIFICADO_CLIENTE");
+        assertThat(e.isAtivo()).isFalse();
+    }
+
+    @Test
+    void sincronizarAgora_porProcuracao_naoExigeA1DoCliente() {
+        comCertificadoDoEscritorio();
+        NfseSyncEstado e = comEstado(agora.minusHours(2));
+        e.setModoBusca("PROCURACAO");
+        when(certificadoRepository.findByClienteId(7L)).thenReturn(Optional.empty());
+        when(syncService.sincronizar(7L)).thenReturn(new NfseAdnSyncService.Resultado("EM_DIA", "ok", 0, 0));
+
+        assertThat(service.sincronizarAgora(7L).status()).isEqualTo("EM_DIA");
+    }
+
+    @Test
+    void ligarBusca_porProcuracao_semA1DoCliente_permite() {
+        comCertificadoDoEscritorio();
+        NfseSyncEstado e = comEstado(null);
+        e.setAtivo(false);
+        e.setModoBusca("PROCURACAO");
+        when(certificadoRepository.findByClienteId(7L)).thenReturn(Optional.empty());
+
+        service.alterarAtivo(7L, true);
+
+        assertThat(e.isAtivo()).isTrue();
+    }
+
+    @Test
+    void removerA1DoCliente_porProcuracao_naoPausaABusca() {
+        NfseSyncEstado e = comEstado(null);
+        e.setModoBusca("PROCURACAO");
+
+        service.removerCertificado(7L);
+
+        assertThat(e.isAtivo()).isTrue();
     }
 }

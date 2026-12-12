@@ -5,6 +5,7 @@ import br.com.someli.service.NfseAdnService;
 import br.com.someli.service.NfseAdnSyncService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,6 +25,9 @@ import java.io.IOException;
 public class NfseAdnController {
 
     public record AlterarAtivoRequest(@NotNull Boolean ativo) {
+    }
+
+    public record AlterarModoRequest(@NotNull @Pattern(regexp = "CERTIFICADO_CLIENTE|PROCURACAO") String modo) {
     }
 
     private final NfseAdnService service;
@@ -58,5 +62,11 @@ public class NfseAdnController {
     @PostMapping("/clientes/{clienteId}/nfse-adn/sincronizar")
     public ResponseEntity<NfseAdnSyncService.Resultado> sincronizar(@PathVariable Long clienteId) {
         return ResponseEntity.ok(service.sincronizarAgora(clienteId));
+    }
+
+    @PutMapping("/clientes/{clienteId}/nfse-adn/modo")
+    public ResponseEntity<NfseAdnStatusDTO> alterarModo(@PathVariable Long clienteId,
+                                                        @Valid @RequestBody AlterarModoRequest request) {
+        return ResponseEntity.ok(service.alterarModo(clienteId, request.modo()));
     }
 }

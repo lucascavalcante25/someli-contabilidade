@@ -10,7 +10,9 @@ import br.com.someli.integration.AdnNfseResposta;
 import br.com.someli.integration.AdnNfseResposta.Documento;
 import br.com.someli.integration.AdnNfseResposta.Situacao;
 import br.com.someli.integration.CertificadoA1ReaderTest;
+import br.com.someli.domain.EscritorioCertificado;
 import br.com.someli.repository.ClienteCertificadoArquivoRepository;
+import br.com.someli.repository.EscritorioCertificadoRepository;
 import br.com.someli.repository.NfseSyncEstadoRepository;
 import br.com.someli.repository.NotaFiscalImportRepository;
 import br.com.someli.security.CertificadoCrypto;
@@ -57,6 +59,7 @@ class NfseAdnSyncServiceTest {
     @Mock private NotaFiscalImportRepository notaRepository;
     @Mock private ClienteDocumentoService documentoService;
     @Mock private AdnNfseClient adnClient;
+    @Mock private EscritorioCertificadoRepository escritorioRepository;
 
     private final CertificadoCrypto crypto = new CertificadoCrypto(CHAVE_MESTRA);
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-02T15:00:00Z"), ZoneId.of("America/Sao_Paulo"));
@@ -68,8 +71,8 @@ class NfseAdnSyncServiceTest {
 
     @BeforeEach
     void setUp() throws IOException {
-        service = new NfseAdnSyncService(estadoRepository, certificadoRepository, notaRepository, documentoService,
-                crypto, adnClient, clock);
+        service = new NfseAdnSyncService(estadoRepository, certificadoRepository, escritorioRepository, notaRepository,
+                documentoService, crypto, adnClient, clock);
         cliente = new Cliente();
         cliente.setId(7L);
         cliente.setCnpj("11.222.333/0001-81");
@@ -278,5 +281,91 @@ class NfseAdnSyncServiceTest {
 
         assertThat(r.status()).isEqualTo("SEM_CERTIFICADO");
         verify(adnClient, never()).consultarLote(any(), any(), anyString(), anyLong());
+    }
+
+    // ---------- busca por procuração (certificado do escritório) ----------
+
+    private EscritorioCertificado certificadoEscritorio() throws IOException {
+        EscritorioCertificado c = new EscritorioCertificado();
+        c.setTipo(EscritorioCertificado.E_CPF);
+        c.setDocumento("52998224725");
+        c.setTitular("PATRICIA TESTE");
+        c.setPfxCifrado(crypto.cifrar(CertificadoA1ReaderTest.fixture("ecpf-52998224725.p12"), "escritorio"));
+        c.setSenhaCifrada(crypto.cifrar("teste123".getBytes(StandardCharsets.UTF_8), "escritorio"));
+        return c;
+    }
+
+    private void porProcuracao() throws IOException {
+        estado.setModoBusca(NfseSyncEstado.MODO_PROCURACAO);
+        cliente.setCnpj("99.888.777/0001-66"); // outra raiz: só a procuração autoriza
+        when(certificadoRepository.findByClienteId(7L)).thenReturn(Optional.empty());
+        EscritorioCertificado c = certificadoEscritorio();
+        when(escritorioRepository.findById(EscritorioCertificado.ID_UNICO)).thenReturn(Optional.of(c));
+    }
+
+    @Test
+    void procuracao_usaCertificadoDoEscritorio_consultaOCnpjDoCliente() throws Exception {
+        porProcuracao();
+        ArgumentCaptor<java.security.KeyStore> ks = ArgumentCaptor.forClass(java.security.KeyStore.class);
+        when(adnClient.consultarLote(ks.capture(), any(), eq("99888777000166"), eq(100L)))
+                .thenReturn(AdnNfseResposta.documentos(List.of(nota(101, CHAVE_NFSE))));
+
+        NfseAdnSyncService.Resultado r = service.sincronizar(7L);
+
+        assertThat(r.status()).isEqualTo("EM_DIA");
+        assertThat(r.novas()).isEqualTo(1);
+        assertThat(estado.getUltimoNsu()).isEqualTo(101L);
+        java.security.cert.X509Certificate usado = (java.security.cert.X509Certificate)
+                ks.getValue().getCertificate(ks.getValue().aliases().nextElement());
+        assertThat(usado.getSubjectX500Principal().getName()).contains("PATRICIA TESTE");
+    }
+
+    @Test
+    void procuracao_semCertificadoDoEscritorio_avisaOndeCadastrar() throws Exception {
+        porProcuracao();
+        when(escritorioRepository.findById(EscritorioCertificado.ID_UNICO)).thenReturn(Optional.empty());
+
+        NfseAdnSyncService.Resultado r = service.sincronizar(7L);
+
+        assertThat(r.status()).isEqualTo("SEM_CERTIFICADO");
+        assertThat(r.mensagem()).contains("certificado do escritório").contains("Configurações");
+        verify(adnClient, never()).consultarLote(any(), any(), anyString(), anyLong());
+    }
+
+    @Test
+    void procuracao_erroE2245_mensagemClaraComOTitular_eEsperaUmDia() throws Exception {
+        porProcuracao();
+        when(adnClient.consultarLote(any(), any(), anyString(), anyLong()))
+                .thenReturn(AdnNfseResposta.interpretar(400,
+                        "{\"Erros\":[{\"Codigo\":\"E2245\",\"Descricao\":\"Não há procuração da inscrição 99888777000166 para a inscrição 52998224725.\"}]}",
+                        null));
+
+        NfseAdnSyncService.Resultado r = service.sincronizar(7L);
+
+        assertThat(r.status()).isEqualTo("SEM_PROCURACAO");
+        assertThat(r.mensagem()).startsWith("O cliente ainda não deu procuração de NFS-e para PATRICIA TESTE");
+        assertThat(r.mensagem()).doesNotContain("52998224725");
+        assertThat(estado.getUltimoNsu()).isEqualTo(100L);
+        assertThat(estado.getProximaConsulta()).isEqualTo(agora.plusHours(24));
+    }
+
+    @Test
+    void procuracao_nsuContinuaSendoDoCliente() throws Exception {
+        porProcuracao();
+        estado.setUltimoNsu(555L);
+        when(adnClient.consultarLote(any(), any(), anyString(), eq(555L))).thenReturn(AdnNfseResposta.semDocumentos());
+
+        service.sincronizar(7L);
+
+        verify(adnClient).consultarLote(any(), any(), eq("99888777000166"), eq(555L));
+    }
+
+    @Test
+    void certificadoDoCliente_naoUsaOCertificadoDoEscritorio() throws Exception {
+        when(adnClient.consultarLote(any(), any(), anyString(), anyLong())).thenReturn(AdnNfseResposta.semDocumentos());
+
+        service.sincronizar(7L);
+
+        verify(escritorioRepository, never()).findById(any());
     }
 }

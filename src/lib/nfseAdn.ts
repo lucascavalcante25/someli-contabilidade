@@ -11,6 +11,19 @@ export interface CertificadoA1Info {
   enviadoEm: string | null;
 }
 
+/** Certificado do escritório (e-CPF da contadora ou e-CNPJ do escritório) usado na busca por procuração. */
+export interface CertificadoEscritorioInfo {
+  tipo: 'E_CPF' | 'E_CNPJ';
+  /** CNPJ formatado ou CPF mascarado (***.982.247-**). */
+  documento: string | null;
+  titular: string | null;
+  validoAte: string | null;
+  vencido: boolean;
+  enviadoEm: string | null;
+}
+
+export type ModoBuscaNfse = 'CERTIFICADO_CLIENTE' | 'PROCURACAO';
+
 export interface NfseAdnStatus {
   /** Servidor com CERTIFICADO_CHAVE_MESTRA configurada. */
   habilitado: boolean;
@@ -24,6 +37,8 @@ export interface NfseAdnStatus {
   ultimoStatus: string | null;
   ultimaMensagem: string | null;
   notasImportadas: number;
+  modoBusca: ModoBuscaNfse;
+  certificadoEscritorio: CertificadoEscritorioInfo | null;
 }
 
 export interface NfseSyncResultado {
@@ -95,14 +110,31 @@ export function sincronizarNfse(clienteId: string) {
   return requisicao<NfseSyncResultado>(`${base(clienteId)}/sincronizar`, { method: 'POST' });
 }
 
+export function alterarModoBusca(clienteId: string, modo: ModoBuscaNfse) {
+  return requisicao<NfseAdnStatus>(`${base(clienteId)}/modo`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ modo }),
+  });
+}
+
+/** O certificado que a busca usa: o do escritório na procuração, senão o A1 do próprio cliente. */
+export function certificadoEmUso(s: NfseAdnStatus): { titular: string | null; validoAte: string | null; vencido: boolean } | null {
+  return s.modoBusca === 'PROCURACAO' ? s.certificadoEscritorio : s.certificado;
+}
+
 export function situacaoNfse(s: NfseAdnStatus): { rotulo: string; tom: TomSituacao } {
   if (!s.habilitado) return { rotulo: 'Desligada no servidor', tom: 'neutro' };
-  if (!s.certificado) return { rotulo: 'Sem certificado', tom: 'neutro' };
-  if (s.certificado.vencido) return { rotulo: 'Certificado vencido', tom: 'erro' };
+  const procuracao = s.modoBusca === 'PROCURACAO';
+  const cert = certificadoEmUso(s);
+  if (!cert) return { rotulo: procuracao ? 'Sem certificado do escritório' : 'Sem certificado', tom: 'neutro' };
+  if (cert.vencido) return { rotulo: procuracao ? 'Certificado do escritório vencido' : 'Certificado vencido', tom: 'erro' };
   if (!s.ativo) return { rotulo: 'Busca pausada', tom: 'neutro' };
   switch (s.ultimoStatus) {
     case 'EM_DIA':
       return { rotulo: 'Em dia', tom: 'ok' };
+    case 'SEM_PROCURACAO':
+      return { rotulo: 'Falta a procuração', tom: 'alerta' };
     case 'ERRO':
     case 'SEM_CERTIFICADO':
       return { rotulo: 'Erro na última busca', tom: 'erro' };

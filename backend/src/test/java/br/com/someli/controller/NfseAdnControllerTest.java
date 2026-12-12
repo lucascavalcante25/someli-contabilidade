@@ -124,4 +124,35 @@ class NfseAdnControllerTest {
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(service);
     }
+
+    @Test
+    void semToken_alterarModo_nega() throws Exception {
+        mockMvc.perform(put("/clientes/7/nfse-adn/modo").contentType(MediaType.APPLICATION_JSON).content("{\"modo\":\"PROCURACAO\"}"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    @WithMockUser
+    void logadoSemPermissao_alterarModo_403() throws Exception {
+        when(service.alterarModo(anyLong(), anyString())).thenThrow(new AcessoNegadoException("Sem permissão: CERTIFICADO_A1_GERENCIAR"));
+        mockMvc.perform(put("/clientes/7/nfse-adn/modo").contentType(MediaType.APPLICATION_JSON).content("{\"modo\":\"PROCURACAO\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser
+    void logadoSemAlcada_alterarModo_403() throws Exception {
+        when(service.alterarModo(anyLong(), anyString())).thenThrow(new AcessoNegadoException("Sem alçada sobre este cliente"));
+        mockMvc.perform(put("/clientes/7/nfse-adn/modo").contentType(MediaType.APPLICATION_JSON).content("{\"modo\":\"PROCURACAO\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser
+    void alterarModo_valorInvalido_400() throws Exception {
+        mockMvc.perform(put("/clientes/7/nfse-adn/modo").contentType(MediaType.APPLICATION_JSON).content("{\"modo\":\"QUALQUER\"}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(service);
+    }
 }

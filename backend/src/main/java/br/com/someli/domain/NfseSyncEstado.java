@@ -37,12 +37,23 @@ public class NfseSyncEstado {
     @Column(name = "proxima_consulta")
     private LocalDateTime proximaConsulta;
 
-    /** EM_DIA | LIMITE | ERRO | SEM_CERTIFICADO */
+    /** EM_DIA | LIMITE | ERRO | SEM_CERTIFICADO | SEM_PROCURACAO */
     @Column(name = "ultimo_status", length = 30)
     private String ultimoStatus;
 
     @Column(name = "ultima_mensagem", length = 500)
     private String ultimaMensagem;
+
+    /** CERTIFICADO_CLIENTE (A1 do próprio cliente) | PROCURACAO (certificado do escritório). */
+    @Column(name = "modo_busca", nullable = false, length = 30)
+    private String modoBusca = MODO_CERTIFICADO_CLIENTE;
+
+    public static final String MODO_CERTIFICADO_CLIENTE = "CERTIFICADO_CLIENTE";
+    public static final String MODO_PROCURACAO = "PROCURACAO";
+
+    public String getModoBusca() { return modoBusca; }
+    public void setModoBusca(String modoBusca) { this.modoBusca = modoBusca; }
+    public boolean porProcuracao() { return MODO_PROCURACAO.equals(modoBusca); }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

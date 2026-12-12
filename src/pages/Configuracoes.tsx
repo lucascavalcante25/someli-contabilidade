@@ -6,6 +6,8 @@ import { apiFetch } from '@/lib/http';
 import { useAuth } from '@/contexts/AuthContext';
 import UserAvatar from '@/components/UserAvatar';
 import HintTooltip from '@/components/shared/HintTooltip';
+import CertificadoEscritorioCard from '@/components/configuracoes/CertificadoEscritorioCard';
+import { Permissoes } from '@/lib/permissions';
 
 interface ContaForm {
   nome: string;
@@ -36,7 +38,7 @@ function formatCpf(cpf: string) {
 }
 
 export default function Configuracoes() {
-  const { user, updateUser } = useAuth();
+  const { user, updateUser, can } = useAuth();
   const apiBaseUrl = API_BASE_URL;
   const fileRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(true);
@@ -302,6 +304,13 @@ export default function Configuracoes() {
           </div>
         </form>
       </div>
+
+      {can(Permissoes.CERTIFICADO_A1_GERENCIAR) && (
+        <div className="space-y-3">
+          <h2 className="text-lg font-semibold tracking-tight">Escritório</h2>
+          <CertificadoEscritorioCard />
+        </div>
+      )}
     </div>
   );
 }

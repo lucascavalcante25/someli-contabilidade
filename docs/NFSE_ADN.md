@@ -1,7 +1,7 @@
 # NFS-e automática pelo Portal Nacional (ADN)
 
-Busca as NFS-e em que o cliente é prestador, tomador ou intermediário, usando o certificado A1 do próprio cliente,
-e guarda o XML em Docs na competência da nota. Não emite nota e não manifesta nada (NFS-e não tem "ciência").
+Busca as NFS-e em que o cliente é prestador, tomador ou intermediário, usando o certificado A1 do próprio cliente
+ou, por procuração eletrônica, o certificado do escritório, e guarda o XML em Docs na competência da nota. Não emite nota e não manifesta nada (NFS-e não tem "ciência").
 
 ## Como funciona
 
@@ -14,6 +14,42 @@ e guarda o XML em Docs na competência da nota. Não emite nota e não manifesta
    (lotes de até 50 documentos, ArquivoXml em GZip+Base64) e guarda o último NSU em `nfse_sync_estado`.
 5. Cada NFS-e vira `nota_fiscal_import` (origem `ADN`) e um XML em Docs. Evento de cancelamento
    (e101101, e105102, e105104, e305101) marca a nota como `CANCELADA`, e ela sai dos totais do radar.
+
+## Busca por procuração (certificado do escritório)
+
+Para clientes sem certificado digital que deram procuração à contadora ou ao escritório.
+
+1. Em **Configurações** (bloco **Escritório**), quem tem **Gerenciar certificado A1** envia o certificado do escritório:
+   e-CPF da contadora ou e-CNPJ do escritório (`.pfx`/`.p12`, até 100 KB). A tela mostra titular, tipo, validade e
+   quantos clientes usam a procuração. Trocar e remover ficam no mesmo lugar.
+2. Fica numa linha única de `escritorio_certificado` (V42), cifrado com AES-256-GCM e contexto `escritorio`
+   (diferente do `cliente:{id}` dos certificados de cliente). O CPF do e-CPF sai mascarado na API (`***.982.247-**`).
+3. Na ficha do cliente, aba **Notas** (seção Certificado A1 e busca automática), ligar **Usar procuração (certificado
+   do escritório)**. O modo fica em `nfse_sync_estado.modo_busca` (`CERTIFICADO_CLIENTE` ou `PROCURACAO`). Na
+   procuração não há checagem de raiz de CNPJ; o cliente precisa ter CNPJ cadastrado. Enviar o A1 do próprio cliente
+   volta o modo para `CERTIFICADO_CLIENTE`.
+4. A busca usa o certificado do escritório na conexão mTLS e manda `cnpjConsulta` = CNPJ do cliente. O último NSU
+   continua sendo de cada cliente.
+5. Sem procuração o ADN devolve **E2245** (HTTP 400, "Não há procuração da inscrição {0} para a inscrição {1}").
+   O sistema mostra "O cliente ainda não deu procuração de NFS-e para <titular do certificado>…", guarda o status
+   `SEM_PROCURACAO` e só tenta de novo em 24 h (ou no "Buscar agora").
+
+O que o cliente precisa fazer: no Portal de Serviços da Receita Federal (https://servicos.receitafederal.gov.br/),
+cadastrar a procuração eletrônica para o **registro exato do certificado** (e-CPF → CPF da contadora; e-CNPJ →
+CNPJ do escritório), incluindo o serviço da NFS-e.
+
+Fonte: Manual de Contribuintes, APIs do ADN, v1.1 (03/11/2026), item 1.1.1 a) e 1.1.2: consulta própria (sem
+`cnpjConsulta`), mesmo CNPJ base (sem procuração) e mediante procuração (`cnpjConsulta` de outra raiz ou
+`cpfConsulta`); a resposta traz `TipoConsulta` = `InscricaoCertificado` | `CnpjBase` | `Procuracao`.
+O sistema ainda não usa `cpfConsulta` (cliente pessoa física).
+
+O PDF (DANFSe) de um cliente por procuração é montado a partir do XML: a rota `/danfse` do Portal não está no manual
+e não foi testada com procuração.
+
+Endpoints: `GET|POST|DELETE /configuracoes/certificado-escritorio` (permissão `CERTIFICADO_A1_GERENCIAR`, sem
+alçada porque não é recurso de cliente) e `PUT /clientes/{id}/nfse-adn/modo` com `{"modo":"PROCURACAO"}`
+(`CERTIFICADO_A1_GERENCIAR` + alçada). Auditoria: `CERTIFICADO_ESCRITORIO_ENVIADO|SUBSTITUIDO|REMOVIDO` (titular,
+tipo e validade; nunca senha nem CPF) e `NFSE_ADN_MODO_PROCURACAO|NFSE_ADN_MODO_CERTIFICADO_CLIENTE`.
 
 ## Notas fiscais do cliente (aba Notas e modal)
 
@@ -68,7 +104,9 @@ Se a chave mestra for perdida ou trocada, os certificados guardados não abrem m
 | Ação | Permissão | Alçada |
 |------|-----------|--------|
 | Ver situação | `CLIENTES_VISUALIZAR` | sim |
-| Enviar / remover certificado | `CERTIFICADO_A1_GERENCIAR` (ADMIN e SOCIO por padrão) | sim |
+| Enviar / remover certificado do cliente | `CERTIFICADO_A1_GERENCIAR` (ADMIN e SOCIO por padrão) | sim |
+| Certificado do escritório (ver, enviar, trocar, remover) | `CERTIFICADO_A1_GERENCIAR` | não se aplica |
+| Usar procuração no cliente | `CERTIFICADO_A1_GERENCIAR` | sim |
 | Buscar agora / pausar / ligar | `CLIENTES_EDITAR` | sim |
 
 Envio, troca e remoção do certificado, além de ligar e pausar a busca, vão para o `audit_log` sem a senha.
@@ -81,4 +119,9 @@ sem CNPJ, senha ou conteúdo das notas.
 ## O que ainda não foi validado
 
 A chamada ao ADN foi testada contra um ADN simulado local e contra a produção restrita com um certificado de teste
-autoassinado, que o ADN recusa no handshake TLS. Falta a primeira busca com o A1 real de um cliente.
+autoassinado, que o ADN recusa no handshake TLS. A busca com A1 real de cliente já funcionou em produção.
+
+Procuração (11/12/2026): testada no app local contra a produção restrita com um e-CPF de teste autoassinado. O
+sistema escolheu o certificado do escritório e consultou o CNPJ do cliente; o ADN recusou no TLS, como esperado.
+Falta validar com o e-CPF ou e-CNPJ real do escritório e um cliente que já deu procuração (e um que ainda não deu,
+para ver o E2245 de verdade).

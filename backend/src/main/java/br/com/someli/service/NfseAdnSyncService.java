@@ -9,7 +9,9 @@ import br.com.someli.integration.AdnNfseClient;
 import br.com.someli.integration.AdnNfseResposta;
 import br.com.someli.integration.CertificadoA1Reader;
 import br.com.someli.integration.XmlNotaFiscalParser;
+import br.com.someli.domain.EscritorioCertificado;
 import br.com.someli.repository.ClienteCertificadoArquivoRepository;
+import br.com.someli.repository.EscritorioCertificadoRepository;
 import br.com.someli.repository.NfseSyncEstadoRepository;
 import br.com.someli.repository.NotaFiscalImportRepository;
 import br.com.someli.security.CertificadoCrypto;
@@ -48,6 +50,7 @@ public class NfseAdnSyncService {
 
     private final NfseSyncEstadoRepository estadoRepository;
     private final ClienteCertificadoArquivoRepository certificadoRepository;
+    private final EscritorioCertificadoRepository escritorioRepository;
     private final NotaFiscalImportRepository notaRepository;
     private final ClienteDocumentoService documentoService;
     private final CertificadoCrypto crypto;
@@ -58,6 +61,7 @@ public class NfseAdnSyncService {
     @Autowired
     public NfseAdnSyncService(NfseSyncEstadoRepository estadoRepository,
                               ClienteCertificadoArquivoRepository certificadoRepository,
+                              EscritorioCertificadoRepository escritorioRepository,
                               NotaFiscalImportRepository notaRepository,
                               ClienteDocumentoService documentoService,
                               CertificadoCrypto crypto,
@@ -65,6 +69,7 @@ public class NfseAdnSyncService {
                               Clock clock) {
         this.estadoRepository = estadoRepository;
         this.certificadoRepository = certificadoRepository;
+        this.escritorioRepository = escritorioRepository;
         this.notaRepository = notaRepository;
         this.documentoService = documentoService;
         this.crypto = crypto;
@@ -94,25 +99,51 @@ public class NfseAdnSyncService {
         estado.setUltimaConsulta(agora);
         estado.setProximaConsulta(agora.plusHours(1));
 
-        ClienteCertificadoArquivo cert = certificadoRepository.findByClienteId(clienteId).orElse(null);
-        if (cert == null) {
-            return encerrar(estado, "SEM_CERTIFICADO", "Envie o certificado A1 do cliente para buscar as notas.", 0, 0);
+        // Procuração: certificado do escritório (contexto "escritorio"); senão, o A1 do próprio cliente.
+        boolean procuracao = estado.porProcuracao();
+        byte[] pfxCifrado;
+        byte[] senhaCifrada;
+        String contexto;
+        String titularProcurador = null;
+        if (procuracao) {
+            EscritorioCertificado esc = escritorioRepository.findById(EscritorioCertificado.ID_UNICO).orElse(null);
+            if (esc == null) {
+                return encerrar(estado, "SEM_CERTIFICADO",
+                        "Cadastre o certificado do escritório em Configurações para buscar por procuração.", 0, 0);
+            }
+            pfxCifrado = esc.getPfxCifrado();
+            senhaCifrada = esc.getSenhaCifrada();
+            contexto = EscritorioCertificadoService.CONTEXTO;
+            titularProcurador = esc.getTitular() != null ? esc.getTitular() : "o titular do certificado do escritório";
+        } else {
+            ClienteCertificadoArquivo cert = certificadoRepository.findByClienteId(clienteId).orElse(null);
+            if (cert == null) {
+                return encerrar(estado, "SEM_CERTIFICADO", "Envie o certificado A1 do cliente para buscar as notas.", 0, 0);
+            }
+            pfxCifrado = cert.getPfxCifrado();
+            senhaCifrada = cert.getSenhaCifrada();
+            contexto = contexto(clienteId);
         }
 
         Cliente cliente = estado.getCliente();
         String cnpj = cliente.getCnpj() != null ? cliente.getCnpj().replaceAll("\\D", "") : "";
+        if (procuracao && cnpj.length() != 14) {
+            return encerrar(estado, "ERRO", "O cliente precisa ter CNPJ cadastrado para buscar as notas por procuração.", 0, 0);
+        }
         int novas = 0;
         int canceladas = 0;
         char[] senha = null;
         byte[] pfx;
         try {
-            pfx = crypto.decifrar(cert.getPfxCifrado(), contexto(clienteId));
-            senha = paraChars(crypto.decifrar(cert.getSenhaCifrada(), contexto(clienteId)));
+            pfx = crypto.decifrar(pfxCifrado, contexto);
+            senha = paraChars(crypto.decifrar(senhaCifrada, contexto));
         } catch (IllegalStateException e) {
             // Chave mestra trocada no servidor ou dado alterado: só um novo envio resolve.
-            log.warn("ADN NFS-e: certificado do cliente {} não abre com a chave mestra atual", clienteId);
-            return encerrar(estado, "ERRO",
-                    "O certificado guardado não pôde ser aberto no servidor. Envie o certificado A1 de novo.", 0, 0);
+            log.warn("ADN NFS-e: certificado ({}) não abre com a chave mestra atual (cliente {})",
+                    procuracao ? "escritório" : "cliente", clienteId);
+            return encerrar(estado, "ERRO", procuracao
+                    ? "O certificado do escritório não pôde ser aberto no servidor. Envie-o de novo em Configurações."
+                    : "O certificado guardado não pôde ser aberto no servidor. Envie o certificado A1 de novo.", 0, 0);
         }
         try {
             KeyStore ks = CertificadoA1Reader.abrir(pfx, senha);
@@ -131,6 +162,14 @@ public class NfseAdnSyncService {
                                 novas, canceladas);
                     }
                     case ERRO -> {
+                        if (resp.temErro("E2245")) {
+                            // Sem procuração: não adianta tentar de hora em hora; volta a tentar amanhã ou no "Buscar agora".
+                            estado.setProximaConsulta(agora.plusHours(24));
+                            return encerrar(estado, "SEM_PROCURACAO", "O cliente ainda não deu procuração de NFS-e para "
+                                    + (titularProcurador != null ? titularProcurador : "o titular do certificado")
+                                    + ". A procuração é cadastrada pelo cliente no Portal de Serviços da Receita Federal,"
+                                    + " incluindo o serviço da NFS-e; depois é só buscar de novo.", novas, canceladas);
+                        }
                         return encerrar(estado, "ERRO", resp.mensagem(), novas, canceladas);
                     }
                     case DOCUMENTOS -> {
@@ -157,7 +196,9 @@ public class NfseAdnSyncService {
             boolean tls = causadoPorTls(e);
             log.warn("ADN NFS-e: falha de {} (cliente {}): {}", tls ? "TLS" : "conexão", clienteId, e.getClass().getSimpleName());
             String msg = tls
-                    ? "O Portal Nacional recusou a conexão com este certificado. Confira se é o A1 ICP-Brasil válido do cliente."
+                    ? (procuracao
+                        ? "O Portal Nacional recusou a conexão com o certificado do escritório. Confira se é um A1 ICP-Brasil válido."
+                        : "O Portal Nacional recusou a conexão com este certificado. Confira se é o A1 ICP-Brasil válido do cliente.")
                     : "Sem conexão com o Portal Nacional da NFS-e. Nova tentativa em 1 hora.";
             return encerrar(estado, "ERRO", msg, novas, canceladas);
         } catch (InterruptedException e) {

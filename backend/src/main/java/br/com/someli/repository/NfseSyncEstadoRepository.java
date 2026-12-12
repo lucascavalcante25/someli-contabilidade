@@ -18,4 +18,6 @@ public interface NfseSyncEstadoRepository extends JpaRepository<NfseSyncEstado, 
     @Query("SELECT e.cliente.id FROM NfseSyncEstado e WHERE e.ativo = TRUE "
             + "AND (e.proximaConsulta IS NULL OR e.proximaConsulta <= :agora) ORDER BY e.proximaConsulta ASC NULLS FIRST")
     List<Long> findClienteIdsParaConsultar(@Param("agora") LocalDateTime agora);
+
+    long countByModoBusca(String modoBusca);
 }

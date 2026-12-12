@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { FileCheck2, KeyRound, Loader2, Pause, Play, RefreshCw, Trash2, WifiOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
@@ -15,11 +15,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import ModalShell from '@/components/shared/ModalShell';
+import EnviarCertificadoModal from '@/components/shared/EnviarCertificadoModal';
+import ModoBuscaNfse from '@/components/clientes/ModoBuscaNfse';
 import BaixarXmlsNfse from '@/components/clientes/BaixarXmlsNfse';
 import {
   ErroNfse,
   alterarBuscaNfse,
+  certificadoEmUso,
   carregarStatusNfse,
   enviarCertificadoA1,
   formatarData,
@@ -28,7 +30,6 @@ import {
   resumoSincronizacao,
   sincronizarNfse,
   situacaoNfse,
-  validarArquivoCertificado,
   type NfseAdnStatus,
   type TomSituacao,
 } from '@/lib/nfseAdn';
@@ -39,9 +40,6 @@ const TOM_CLASSE: Record<TomSituacao, string> = {
   erro: 'bg-destructive/15 text-destructive',
   neutro: 'bg-muted text-muted-foreground',
 };
-
-const inputClass =
-  'w-full min-w-0 rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring/20';
 
 interface Props {
   clienteId: string;
@@ -125,6 +123,8 @@ export default function NfseAdnPanel({ clienteId, onNotasAtualizadas, mostrarZip
   };
 
   const situacao = status ? situacaoNfse(status) : null;
+  const procuracao = status?.modoBusca === 'PROCURACAO';
+  const emUso = status ? certificadoEmUso(status) : null;
 
   return (
     <div className="card-surface min-w-0 space-y-3 p-4">
@@ -134,8 +134,8 @@ export default function NfseAdnPanel({ clienteId, onNotasAtualizadas, mostrarZip
           <div className="min-w-0">
             <p className="text-sm font-semibold">NFS-e automática (Portal Nacional)</p>
             <p className="text-xs text-muted-foreground">
-              Com o certificado A1 do cliente, o sistema baixa as notas de serviço emitidas e recebidas e guarda o XML
-              aqui em Docs, na competência da nota.
+              Com o certificado A1 do cliente, ou por procuração com o certificado do escritório, o sistema baixa as
+              notas de serviço emitidas e recebidas e guarda o XML na competência da nota.
             </p>
           </div>
         </div>
@@ -169,7 +169,11 @@ export default function NfseAdnPanel({ clienteId, onNotasAtualizadas, mostrarZip
         </p>
       )}
 
-      {status?.habilitado && !status.certificado && (
+      {status?.habilitado && (
+        <ModoBuscaNfse clienteId={clienteId} status={status} podeAlterar={podeCertificado} onAlterado={setStatus} />
+      )}
+
+      {status?.habilitado && !procuracao && !status.certificado && (
         <div className="space-y-3 rounded-md border border-dashed border-input p-3">
           <p className="text-sm text-muted-foreground">
             Nenhum certificado enviado. Envie o certificado A1 (.pfx) do cliente para buscar as notas de serviço de hora
@@ -187,19 +191,19 @@ export default function NfseAdnPanel({ clienteId, onNotasAtualizadas, mostrarZip
         </div>
       )}
 
-      {status?.habilitado && status.certificado && (
+      {status?.habilitado && emUso && (
         <>
           <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
             <div className="min-w-0">
-              <dt className="text-xs text-muted-foreground">Certificado</dt>
-              <dd className="truncate" title={status.certificado.titular ?? undefined}>
-                {status.certificado.titular || '—'}
+              <dt className="text-xs text-muted-foreground">{procuracao ? 'Certificado (procuração)' : 'Certificado'}</dt>
+              <dd className="truncate" title={emUso.titular ?? undefined}>
+                {emUso.titular || '—'}
               </dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">Válido até</dt>
-              <dd className={cn(status.certificado.vencido && 'font-medium text-destructive')}>
-                {formatarData(status.certificado.validoAte)}
+              <dd className={cn(emUso.vencido && 'font-medium text-destructive')}>
+                {formatarData(emUso.validoAte)}
               </dd>
             </div>
             <div>
@@ -220,7 +224,11 @@ export default function NfseAdnPanel({ clienteId, onNotasAtualizadas, mostrarZip
             <p
               className={cn(
                 'break-words rounded-md p-2 text-xs',
-                status.ultimoStatus === 'ERRO' ? 'bg-destructive/5 text-destructive' : 'bg-muted text-muted-foreground',
+                status.ultimoStatus === 'ERRO'
+                  ? 'bg-destructive/5 text-destructive'
+                  : status.ultimoStatus === 'SEM_PROCURACAO'
+                    ? 'bg-warning/10 text-warning'
+                    : 'bg-muted text-muted-foreground',
               )}
             >
               {status.ultimaMensagem}
@@ -238,7 +246,7 @@ export default function NfseAdnPanel({ clienteId, onNotasAtualizadas, mostrarZip
               <Button
                 size="sm"
                 onClick={() => void sincronizar()}
-                disabled={acao !== null || !status.ativo || status.certificado.vencido}
+                disabled={acao !== null || !status.ativo || emUso.vencido}
               >
                 {acao === 'sincronizar' ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
                 {acao === 'sincronizar' ? 'Buscando…' : 'Buscar agora'}
@@ -250,12 +258,12 @@ export default function NfseAdnPanel({ clienteId, onNotasAtualizadas, mostrarZip
                 {status.ativo ? 'Pausar busca' : 'Ligar busca'}
               </Button>
             )}
-            {podeCertificado && (
+            {podeCertificado && !procuracao && (
               <Button size="sm" variant="outline" onClick={() => setModalAberto(true)} disabled={acao !== null}>
                 <KeyRound size={14} /> Trocar certificado
               </Button>
             )}
-            {podeCertificado && (
+            {podeCertificado && !procuracao && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -282,7 +290,9 @@ export default function NfseAdnPanel({ clienteId, onNotasAtualizadas, mostrarZip
 
       {modalAberto && (
         <EnviarCertificadoModal
-          clienteId={clienteId}
+          titulo="Enviar certificado A1"
+          descricao="O arquivo e a senha ficam cifrados no servidor e só são usados para buscar as NFS-e no Portal Nacional. Use somente com autorização do cliente."
+          enviar={(arquivo, senha) => enviarCertificadoA1(clienteId, arquivo, senha)}
           onClose={() => setModalAberto(false)}
           onEnviado={(novo) => {
             setStatus(novo);
@@ -317,89 +327,5 @@ export default function NfseAdnPanel({ clienteId, onNotasAtualizadas, mostrarZip
         </AlertDialogContent>
       </AlertDialog>
     </div>
-  );
-}
-
-interface ModalProps {
-  clienteId: string;
-  onClose: () => void;
-  onEnviado: (status: NfseAdnStatus) => void;
-}
-
-function EnviarCertificadoModal({ clienteId, onClose, onEnviado }: ModalProps) {
-  const [arquivo, setArquivo] = useState<File | null>(null);
-  const [senha, setSenha] = useState('');
-  const [enviando, setEnviando] = useState(false);
-  const [erro, setErro] = useState<string | null>(null);
-
-  const enviar = async (event: FormEvent) => {
-    event.preventDefault();
-    const invalido = validarArquivoCertificado(arquivo);
-    if (invalido || !arquivo) {
-      setErro(invalido);
-      return;
-    }
-    if (!senha) {
-      setErro('Informe a senha do certificado.');
-      return;
-    }
-    setEnviando(true);
-    setErro(null);
-    try {
-      onEnviado(await enviarCertificadoA1(clienteId, arquivo, senha));
-    } catch (e) {
-      setErro(mensagemDeErro(e));
-    } finally {
-      setEnviando(false);
-      setSenha('');
-    }
-  };
-
-  return (
-    <ModalShell onClose={enviando ? () => undefined : onClose} maxWidth="sm">
-      <form onSubmit={(e) => void enviar(e)} className="space-y-4 p-5">
-        <div>
-          <h3 className="text-base font-semibold">Enviar certificado A1</h3>
-          <p className="mt-1 text-xs text-muted-foreground">
-            O arquivo e a senha ficam cifrados no servidor e só são usados para buscar as NFS-e no Portal Nacional. Use
-            somente com autorização do cliente.
-          </p>
-        </div>
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium">Arquivo (.pfx ou .p12)</span>
-          <input
-            type="file"
-            accept=".pfx,.p12,application/x-pkcs12"
-            disabled={enviando}
-            onChange={(e) => {
-              setArquivo(e.target.files?.[0] ?? null);
-              setErro(null);
-            }}
-            className="block w-full min-w-0 text-sm file:mr-2 file:rounded file:border-0 file:bg-secondary file:px-4 file:py-2 file:text-sm file:font-medium file:text-secondary-foreground"
-          />
-        </label>
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium">Senha do certificado</span>
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={senha}
-            disabled={enviando}
-            onChange={(e) => setSenha(e.target.value)}
-            className={inputClass}
-          />
-        </label>
-        {erro && <p className="rounded-md bg-destructive/5 p-2 text-sm text-destructive">{erro}</p>}
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="outline" onClick={onClose} disabled={enviando}>
-            Cancelar
-          </Button>
-          <Button type="submit" disabled={enviando}>
-            {enviando && <Loader2 size={14} className="animate-spin" />}
-            {enviando ? 'Validando…' : 'Guardar certificado'}
-          </Button>
-        </div>
-      </form>
-    </ModalShell>
   );
 }

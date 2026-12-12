@@ -9,6 +9,8 @@ import {
   enviarCertificadoA1,
   resumoSincronizacao,
   situacaoNfse,
+  alterarModoBusca,
+  certificadoEmUso,
   validarArquivoCertificado,
   type NfseAdnStatus,
 } from './nfseAdn';
@@ -24,6 +26,8 @@ const base: NfseAdnStatus = {
   ultimoStatus: null,
   ultimaMensagem: null,
   notasImportadas: 0,
+  modoBusca: 'CERTIFICADO_CLIENTE',
+  certificadoEscritorio: null,
 };
 
 const certificado = {
@@ -135,5 +139,50 @@ describe('chamadas à API', () => {
     expect(body.get('senha')).toBe('segredo');
     expect(body.get('arquivo')).toBeInstanceOf(File);
     expect(status.certificado?.titular).toBe('EMPRESA TESTE LTDA');
+  });
+});
+
+const escritorio = {
+  tipo: 'E_CPF' as const,
+  documento: '***.982.247-**',
+  titular: 'PATRICIA TESTE',
+  validoAte: '2028-01-10',
+  vencido: false,
+  enviadoEm: '2026-12-11T10:00:00',
+};
+
+describe('busca por procuração', () => {
+  const procuracao: NfseAdnStatus = { ...base, modoBusca: 'PROCURACAO', certificadoEscritorio: escritorio, ativo: true };
+
+  it('usa o certificado do escritório, sem exigir o A1 do cliente', () => {
+    expect(certificadoEmUso(procuracao)?.titular).toBe('PATRICIA TESTE');
+    expect(certificadoEmUso({ ...base, certificado })?.titular).toBe('EMPRESA TESTE LTDA');
+    expect(situacaoNfse(procuracao).rotulo).toBe('Aguardando primeira busca');
+  });
+
+  it('sem certificado do escritório cadastrado', () => {
+    const s = situacaoNfse({ ...procuracao, certificadoEscritorio: null });
+    expect(s.rotulo).toBe('Sem certificado do escritório');
+  });
+
+  it('cliente ainda sem procuração: alerta, não erro de sistema', () => {
+    const s = situacaoNfse({ ...procuracao, ultimoStatus: 'SEM_PROCURACAO' });
+    expect(s.rotulo).toBe('Falta a procuração');
+    expect(s.tom).toBe('alerta');
+  });
+
+  it('certificado do escritório vencido', () => {
+    expect(situacaoNfse({ ...procuracao, certificadoEscritorio: { ...escritorio, vencido: true } }).tom).toBe('erro');
+  });
+
+  it('troca o modo com PUT em /modo', async () => {
+    apiFetchMock.mockReset();
+    apiFetchMock.mockResolvedValue(new Response(JSON.stringify(procuracao), { status: 200 }));
+    const status = await alterarModoBusca('7', 'PROCURACAO');
+    const [url, init] = apiFetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/clientes\/7\/nfse-adn\/modo$/);
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body as string)).toEqual({ modo: 'PROCURACAO' });
+    expect(status.modoBusca).toBe('PROCURACAO');
   });
 });

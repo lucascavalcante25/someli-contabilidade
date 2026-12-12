@@ -36,6 +36,12 @@ public record AdnNfseResposta(Situacao situacao, List<Documento> documentos, Str
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    /** Código do ADN (ex.: E2245) entre os erros devolvidos; a mensagem traz "Codigo: Descricao; ...". */
+    public boolean temErro(String codigo) {
+        return situacao == Situacao.ERRO && mensagem != null
+                && (mensagem.startsWith(codigo + ":") || mensagem.contains("; " + codigo + ":"));
+    }
+
     public static AdnNfseResposta documentos(List<Documento> docs) {
         return new AdnNfseResposta(Situacao.DOCUMENTOS, docs, null, null);
     }

@@ -14,7 +14,11 @@ public record NfseAdnStatusDTO(
         LocalDateTime proximaConsulta,
         String ultimoStatus,
         String ultimaMensagem,
-        long notasImportadas) {
+        long notasImportadas,
+        /** CERTIFICADO_CLIENTE | PROCURACAO */
+        String modoBusca,
+        /** Certificado do escritório (sem segredo), para a opção "Usar procuração". Null se não cadastrado. */
+        EscritorioCertificadoDTO.Certificado certificadoEscritorio) {
 
     public record Certificado(String cnpj, String titular, LocalDate validoAte, boolean vencido, LocalDateTime enviadoEm) {
     }

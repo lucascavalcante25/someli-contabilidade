@@ -97,4 +97,14 @@ class AdnNfseRespostaTest {
     void erroSemCorpo_mensagemComStatusHttp() {
         assertThat(AdnNfseResposta.interpretar(500, "<html>", null).mensagem()).isEqualTo("ADN respondeu HTTP 500");
     }
+
+    @org.junit.jupiter.api.Test
+    void erroComCodigo_identificaOCodigo() {
+        AdnNfseResposta r = AdnNfseResposta.interpretar(400,
+                "{\"Erros\":[{\"Codigo\":\"E2245\",\"Descricao\":\"Não há procuração da inscrição 1 para a inscrição 2.\"}]}", null);
+
+        assertThat(r.situacao()).isEqualTo(AdnNfseResposta.Situacao.ERRO);
+        assertThat(r.temErro("E2245")).isTrue();
+        assertThat(r.temErro("E2243")).isFalse();
+    }
 }

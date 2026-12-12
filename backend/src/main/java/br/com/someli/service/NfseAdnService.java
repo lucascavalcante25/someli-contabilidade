@@ -47,6 +47,7 @@ public class NfseAdnService {
     private final AuthorizationService authorizationService;
     private final AuditLogService auditLogService;
     private final NfseAdnSyncService syncService;
+    private final EscritorioCertificadoService escritorioService;
     private final CertificadoCrypto crypto;
     private final Clock clock;
     private final boolean agendamentoLigado;
@@ -59,6 +60,7 @@ public class NfseAdnService {
                           AuthorizationService authorizationService,
                           AuditLogService auditLogService,
                           NfseAdnSyncService syncService,
+                          EscritorioCertificadoService escritorioService,
                           CertificadoCrypto crypto,
                           Clock clock,
                           @Value("${nfse.adn.agendamento-ativo:false}") boolean agendamentoLigado) {
@@ -69,6 +71,7 @@ public class NfseAdnService {
         this.authorizationService = authorizationService;
         this.auditLogService = auditLogService;
         this.syncService = syncService;
+        this.escritorioService = escritorioService;
         this.crypto = crypto;
         this.clock = clock;
         this.agendamentoLigado = agendamentoLigado;
@@ -88,7 +91,7 @@ public class NfseAdnService {
         if (!crypto.configurado()) {
             throw new RegraNegocioException("Guarda de certificados desligada: configure CERTIFICADO_CHAVE_MESTRA no servidor");
         }
-        validarArquivo(arquivo);
+        validarArquivoCertificado(arquivo);
         if (senha == null || senha.isBlank() || senha.length() > 200) {
             throw new RegraNegocioException("Informe a senha do certificado");
         }
@@ -134,6 +137,7 @@ public class NfseAdnService {
             return novo;
         });
         estado.setAtivo(true);
+        estado.setModoBusca(NfseSyncEstado.MODO_CERTIFICADO_CLIENTE);
         estado.setProximaConsulta(LocalDateTime.now(clock));
         estadoRepository.save(estado);
 
@@ -147,7 +151,7 @@ public class NfseAdnService {
         authorizationService.requirePermission(PermissaoCodigo.CERTIFICADO_A1_GERENCIAR);
         authorizationService.requireCompanyAccess(clienteId);
         certificadoRepository.findByClienteId(clienteId).ifPresent(certificadoRepository::delete);
-        estadoRepository.findByClienteId(clienteId).ifPresent(e -> {
+        estadoRepository.findByClienteId(clienteId).filter(e -> !e.porProcuracao()).ifPresent(e -> {
             e.setAtivo(false);
             estadoRepository.save(e);
         });
@@ -159,14 +163,12 @@ public class NfseAdnService {
     public NfseAdnStatusDTO alterarAtivo(Long clienteId, boolean ativo) {
         authorizationService.requirePermission(PermissaoCodigo.CLIENTES_EDITAR);
         authorizationService.requireCompanyAccess(clienteId);
-        if (ativo && certificadoRepository.findByClienteId(clienteId).isEmpty()) {
-            throw new RegraNegocioException("Envie o certificado A1 antes de ligar a busca de notas");
-        }
         NfseSyncEstado estado = estadoRepository.findByClienteId(clienteId).orElseGet(() -> {
             NfseSyncEstado novo = new NfseSyncEstado();
             novo.setCliente(buscarCliente(clienteId));
             return novo;
         });
+        if (ativo) exigirCertificadoDoModo(clienteId, estado.porProcuracao());
         estado.setAtivo(ativo);
         if (ativo && estado.getProximaConsulta() == null) estado.setProximaConsulta(LocalDateTime.now(clock));
         estadoRepository.save(estado);
@@ -178,11 +180,9 @@ public class NfseAdnService {
     public NfseAdnSyncService.Resultado sincronizarAgora(Long clienteId) {
         authorizationService.requirePermission(PermissaoCodigo.CLIENTES_EDITAR);
         authorizationService.requireCompanyAccess(clienteId);
-        if (certificadoRepository.findByClienteId(clienteId).isEmpty()) {
-            throw new RegraNegocioException("Envie o certificado A1 do cliente para buscar as notas");
-        }
         NfseSyncEstado estado = estadoRepository.findByClienteId(clienteId)
-                .orElseThrow(() -> new RegraNegocioException("Ligue a busca de notas antes de buscar"));
+                .orElseThrow(() -> new RegraNegocioException("Envie o certificado A1 do cliente ou use a procuração para buscar as notas"));
+        exigirCertificadoDoModo(clienteId, estado.porProcuracao());
         LocalDateTime agora = LocalDateTime.now(clock);
         if ("LIMITE".equals(estado.getUltimoStatus()) && estado.getProximaConsulta() != null
                 && estado.getProximaConsulta().isAfter(agora)) {
@@ -204,7 +204,57 @@ public class NfseAdnService {
         return syncService.sincronizar(clienteId);
     }
 
-    private void validarArquivo(MultipartFile arquivo) {
+    /**
+     * Escolhe como buscar as notas do cliente: com o A1 do próprio cliente ou por procuração, com o certificado do
+     * escritório. Na procuração não há checagem de raiz de CNPJ: quem autoriza é a procuração no Portal da Receita.
+     */
+    @Transactional
+    public NfseAdnStatusDTO alterarModo(Long clienteId, String modo) {
+        authorizationService.requirePermission(PermissaoCodigo.CERTIFICADO_A1_GERENCIAR);
+        authorizationService.requireCompanyAccess(clienteId);
+        boolean procuracao = NfseSyncEstado.MODO_PROCURACAO.equals(modo);
+        if (!procuracao && !NfseSyncEstado.MODO_CERTIFICADO_CLIENTE.equals(modo)) {
+            throw new RegraNegocioException("Modo de busca inválido");
+        }
+        Cliente cliente = buscarCliente(clienteId);
+        if (procuracao) {
+            if (escritorioService.carregar().isEmpty()) {
+                throw new RegraNegocioException("Cadastre o certificado do escritório em Configurações antes de usar a procuração");
+            }
+            String cnpj = cliente.getCnpj() != null ? cliente.getCnpj().replaceAll("[^0-9]", "") : "";
+            if (cnpj.length() != 14) {
+                throw new RegraNegocioException("O cliente precisa ter CNPJ cadastrado para buscar as notas por procuração");
+            }
+        }
+        NfseSyncEstado estado = estadoRepository.findByClienteId(clienteId).orElseGet(() -> {
+            NfseSyncEstado novo = new NfseSyncEstado();
+            novo.setCliente(cliente);
+            return novo;
+        });
+        estado.setModoBusca(modo);
+        if (procuracao) {
+            estado.setAtivo(true);
+            estado.setProximaConsulta(LocalDateTime.now(clock));
+        } else {
+            estado.setAtivo(certificadoRepository.findByClienteId(clienteId).isPresent());
+        }
+        estadoRepository.save(estado);
+        auditLogService.registrar(procuracao ? "NFSE_ADN_MODO_PROCURACAO" : "NFSE_ADN_MODO_CERTIFICADO_CLIENTE",
+                "Cliente", String.valueOf(clienteId), null, null);
+        return montarStatus(clienteId, certificadoRepository.findByClienteId(clienteId).orElse(null), estado);
+    }
+
+    private void exigirCertificadoDoModo(Long clienteId, boolean procuracao) {
+        if (procuracao) {
+            if (escritorioService.carregar().isEmpty()) {
+                throw new RegraNegocioException("Cadastre o certificado do escritório em Configurações para buscar por procuração");
+            }
+        } else if (certificadoRepository.findByClienteId(clienteId).isEmpty()) {
+            throw new RegraNegocioException("Envie o certificado A1 do cliente ou use a procuração para buscar as notas");
+        }
+    }
+
+    static void validarArquivoCertificado(MultipartFile arquivo) {
         if (arquivo == null || arquivo.isEmpty()) {
             throw new RegraNegocioException("Selecione o arquivo do certificado (.pfx ou .p12)");
         }
@@ -243,6 +293,8 @@ public class NfseAdnService {
                 estado != null ? estado.getProximaConsulta() : null,
                 estado != null ? estado.getUltimoStatus() : null,
                 estado != null ? estado.getUltimaMensagem() : null,
-                notas);
+                notas,
+                estado != null ? estado.getModoBusca() : NfseSyncEstado.MODO_CERTIFICADO_CLIENTE,
+                escritorioService.resumo(escritorioService.carregar().orElse(null)));
     }
 }
