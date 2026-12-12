@@ -139,6 +139,13 @@ public class GlobalExceptionHandler {
         return buildError(HttpStatus.BAD_REQUEST, message, request.getRequestURI());
     }
 
+    /** Corpo que não é JSON válido (ou texto com codificação errada) é erro de quem enviou: 400, sem pilha no log. */
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiErrorDTO> handleCorpoIlegivel(HttpServletRequest request) {
+        log.warn("Corpo ilegível em {}", request.getRequestURI());
+        return buildError(HttpStatus.BAD_REQUEST, "Não foi possível ler os dados enviados", request.getRequestURI());
+    }
+
     @ExceptionHandler({MissingServletRequestParameterException.class, MissingServletRequestPartException.class})
     public ResponseEntity<ApiErrorDTO> handleCampoAusente(Exception ex, HttpServletRequest request) {
         String campo = ex instanceof MissingServletRequestParameterException p ? p.getParameterName()

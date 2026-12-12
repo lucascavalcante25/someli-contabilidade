@@ -44,7 +44,17 @@ interface ChatContextType {
   conversarCom: (usuarioId: number) => Promise<void>;
   carregarMensagens: (conversaId: number) => Promise<void>;
   carregarAntigas: (conversaId: number) => Promise<void>;
-  enviar: (conversaId: number, texto: string) => Promise<void>;
+  enviar: (conversaId: number, texto: string, respondendo?: ChatMensagem | null) => Promise<void>;
+  reagir: (m: ChatMensagem, emoji: string) => Promise<void>;
+  editar: (m: ChatMensagem, texto: string) => Promise<void>;
+  apagar: (m: ChatMensagem) => Promise<void>;
+  encaminhar: (m: ChatMensagem, conversaIds: number[]) => Promise<void>;
+  /** Abre a conversa no ponto de uma mensagem (resultado de busca, citação de resposta). */
+  irParaMensagem: (conversaId: number, mensagemId: number) => Promise<void>;
+  carregarNovas: (conversaId: number) => Promise<void>;
+  alvo: { conversaId: number; mensagemId: number; vez: number } | null;
+  aplicarConversa: (c: ChatConversa) => void;
+  removerConversa: (conversaId: number) => void;
   tentarDeNovo: (m: ChatMensagem) => Promise<void>;
   marcarLida: (conversaId: number) => void;
   avisarDigitando: (conversaId: number) => void;
@@ -67,6 +77,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const [erro, setErro] = useState<ErroChat | null>(null);
   const [painelAberto, setPainelAberto] = useState(false);
   const [conversaAbertaId, setConversaAbertaId] = useState<number | null>(null);
+  const [alvo, setAlvo] = useState<{ conversaId: number; mensagemId: number; vez: number } | null>(null);
 
   const socketRef = useRef<ChatSocket | null>(null);
   const estadoRef = useRef(estado);
@@ -143,6 +154,21 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         }
         break;
       }
+      case 'MENSAGEM_ATUALIZADA':
+        dispatch({ tipo: 'MENSAGEM_ATUALIZADA', mensagem: e.dados as ChatMensagem });
+        break;
+      case 'CONVERSA_ATUALIZADA':
+        dispatch({ tipo: 'CONVERSA', conversa: e.dados as ChatConversa });
+        break;
+      case 'CONVERSA_REMOVIDA': {
+        const d = e.dados as { conversaId: number };
+        if (abertaRef.current.id === d.conversaId) setConversaAbertaId(null);
+        dispatch({ tipo: 'CONVERSA_REMOVIDA', conversaId: d.conversaId });
+        break;
+      }
+      case 'CONVERSAS_MUDARAM':
+        void recarregar();
+        break;
       case 'RECIBOS': {
         const d = e.dados as { conversaId: number; itens: { mensagemId: number; status: StatusEntrega }[] };
         dispatch({ tipo: 'RECIBOS', conversaId: d.conversaId, itens: d.itens });
@@ -197,6 +223,22 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     };
   }, [habilitado, euId, recarregar]);
 
+  // Celular voltando do segundo plano ou rede voltando: reconecta na hora.
+  useEffect(() => {
+    if (!habilitado) return;
+    const tentar = () => {
+      if (document.visibilityState === 'visible') void socketRef.current?.reconectarJa();
+    };
+    document.addEventListener('visibilitychange', tentar);
+    window.addEventListener('online', tentar);
+    window.addEventListener('focus', tentar);
+    return () => {
+      document.removeEventListener('visibilitychange', tentar);
+      window.removeEventListener('online', tentar);
+      window.removeEventListener('focus', tentar);
+    };
+  }, [habilitado]);
+
   // Ausente automático: sem mexer por X minutos; volta sozinho ao mexer.
   useEffect(() => {
     if (!habilitado || !minhaPresenca) return;
@@ -247,6 +289,14 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     dispatch({ tipo: 'MENSAGENS', conversaId, mensagens: antigas, modo: 'antigas', temMais: antigas.length >= TAMANHO_PAGINA });
   }, []);
 
+  const carregarNovas = useCallback(async (conversaId: number) => {
+    const lista = estadoRef.current.mensagens[conversaId] ?? [];
+    const ultima = [...lista].reverse().find((m) => m.id > 0);
+    if (!ultima) return;
+    const novas = await chatApi.mensagens(conversaId, { depoisDe: ultima.id });
+    dispatch({ tipo: 'MENSAGENS', conversaId, mensagens: novas, modo: 'novas', temMais: novas.length >= TAMANHO_PAGINA });
+  }, []);
+
   const abrirConversa = useCallback((id: number) => {
     setConversaAbertaId(id);
     setPainelAberto(true);
@@ -267,9 +317,21 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     abrirConversa(conversa.id);
   }, [abrirConversa]);
 
-  const mandar = useCallback(async (conversaId: number, texto: string, idEnvio: string) => {
+  const irParaMensagem = useCallback(async (conversaId: number, mensagemId: number) => {
+    abrirConversa(conversaId);
+    const ja = estadoRef.current.mensagens[conversaId]?.some((m) => m.id === mensagemId);
+    if (!ja) {
+      const lista = await chatApi.mensagensAoRedor(conversaId, mensagemId);
+      const depois = lista.filter((m) => m.id > mensagemId).length;
+      const antes = lista.filter((m) => m.id < mensagemId).length;
+      dispatch({ tipo: 'MENSAGENS', conversaId, mensagens: lista, modo: 'contexto', temMais: antes >= 15, temMaisNovas: depois >= 15 });
+    }
+    setAlvo({ conversaId, mensagemId, vez: Date.now() });
+  }, [abrirConversa]);
+
+  const mandar = useCallback(async (conversaId: number, texto: string, idEnvio: string, respostaAId?: number | null) => {
     try {
-      const salva = await chatApi.enviar(conversaId, texto, idEnvio);
+      const salva = await chatApi.enviar(conversaId, texto, idEnvio, respostaAId);
       if (euId) dispatch({ tipo: 'MENSAGEM_NOVA', mensagem: salva, euId, aberta: true });
     } catch (e) {
       dispatch({ tipo: 'FALHOU', conversaId, idEnvio });
@@ -277,8 +339,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     }
   }, [euId]);
 
-  const enviar = useCallback(async (conversaId: number, texto: string) => {
+  const enviar = useCallback(async (conversaId: number, texto: string, respondendo?: ChatMensagem | null) => {
     if (!euId || !user) return;
+    // Depois de saltar para uma mensagem antiga, volta ao fim antes de mandar.
+    if (estadoRef.current.temMaisNovas[conversaId]) await carregarMensagens(conversaId);
     const idEnvio = gerarIdEnvio();
     dispatch({
       tipo: 'ENVIANDO',
@@ -295,17 +359,46 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         apagada: false,
         idEnvio,
         status: null,
+        respostaA: respondendo
+          ? { id: respondendo.id, remetenteId: respondendo.remetenteId, remetenteNome: respondendo.remetenteNome,
+              texto: respondendo.texto, apagada: respondendo.apagada }
+          : null,
+        encaminhada: false,
+        reacoes: [],
         estadoLocal: 'enviando',
       },
     });
-    await mandar(conversaId, texto, idEnvio);
-  }, [euId, user, mandar]);
+    await mandar(conversaId, texto, idEnvio, respondendo?.id);
+  }, [euId, user, mandar, carregarMensagens]);
+
+  const reagir = useCallback(async (m: ChatMensagem, emoji: string) => {
+    dispatch({ tipo: 'MENSAGEM_ATUALIZADA', mensagem: await chatApi.reagir(m.id, emoji) });
+  }, []);
+
+  const editar = useCallback(async (m: ChatMensagem, texto: string) => {
+    dispatch({ tipo: 'MENSAGEM_ATUALIZADA', mensagem: await chatApi.editar(m.id, texto) });
+  }, []);
+
+  const apagar = useCallback(async (m: ChatMensagem) => {
+    dispatch({ tipo: 'MENSAGEM_ATUALIZADA', mensagem: await chatApi.apagar(m.id) });
+  }, []);
+
+  const encaminhar = useCallback(async (m: ChatMensagem, conversaIds: number[]) => {
+    const enviadas = await chatApi.encaminhar(m.id, conversaIds);
+    if (euId) enviadas.forEach((e) => dispatch({ tipo: 'MENSAGEM_NOVA', mensagem: e, euId, aberta: true }));
+  }, [euId]);
+
+  const aplicarConversa = useCallback((c: ChatConversa) => dispatch({ tipo: 'CONVERSA', conversa: c }), []);
+  const removerConversa = useCallback((conversaId: number) => {
+    if (abertaRef.current.id === conversaId) setConversaAbertaId(null);
+    dispatch({ tipo: 'CONVERSA_REMOVIDA', conversaId });
+  }, []);
 
   const tentarDeNovo = useCallback(async (m: ChatMensagem) => {
     if (!m.idEnvio || !m.texto) return;
     dispatch({ tipo: 'ENVIANDO', mensagem: { ...m, estadoLocal: 'enviando' } });
     // Mesmo idEnvio: se a primeira tentativa chegou a gravar, o servidor devolve a mesma mensagem.
-    await mandar(m.conversaId, m.texto, m.idEnvio);
+    await mandar(m.conversaId, m.texto, m.idEnvio, m.respostaA?.id);
   }, [mandar]);
 
   const avisarDigitando = useCallback((conversaId: number) => {
@@ -349,13 +442,23 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     carregarMensagens,
     carregarAntigas,
     enviar,
+    reagir,
+    editar,
+    apagar,
+    encaminhar,
+    irParaMensagem,
+    carregarNovas,
+    alvo,
+    aplicarConversa,
+    removerConversa,
     tentarDeNovo,
     marcarLida,
     avisarDigitando,
     atualizarPresenca,
     recarregar,
   }), [habilitado, estado, usuarios, minhaPresenca, conexao, carregando, erro, painelAberto, conversaAbertaId,
-    abrirConversa, fecharConversa, conversarCom, carregarMensagens, carregarAntigas, enviar, tentarDeNovo, marcarLida,
+    abrirConversa, fecharConversa, conversarCom, carregarMensagens, carregarAntigas, enviar, reagir, editar, apagar,
+    encaminhar, irParaMensagem, carregarNovas, alvo, aplicarConversa, removerConversa, tentarDeNovo, marcarLida,
     avisarDigitando, atualizarPresenca, recarregar]);
 
   return <ChatContext.Provider value={valor}>{children}</ChatContext.Provider>;

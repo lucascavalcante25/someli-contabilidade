@@ -1,17 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { Search, WifiOff, Lock, RotateCw, MessageSquarePlus } from 'lucide-react';
+import { Search, WifiOff, Lock, RotateCw, MessageSquarePlus, Users, Loader2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useChat } from '@/contexts/ChatContext';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { classificarErroChat, horaDaLista, textoPresenca } from '@/lib/chat';
-import { outroParticipante, tituloConversa, type ChatConversa } from '@/lib/chatEstado';
+import { chatApi, classificarErroChat, horaDaLista, textoPresenca, type ErroChat } from '@/lib/chat';
+import { outroParticipante, previaMensagem, tituloConversa, type ChatConversa, type ChatMensagem } from '@/lib/chatEstado';
 import { cn } from '@/lib/utils';
 import ChatAvatar from './ChatAvatar';
 import ChatChecks from './ChatChecks';
+import ChatNovoGrupoDialog from './ChatNovoGrupoDialog';
 
 function normalizar(s: string) {
   return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -19,10 +20,51 @@ function normalizar(s: string) {
 
 export default function ChatListas() {
   const { user } = useAuth();
-  const { estado, usuarios, carregando, erro, recarregar, abrirConversa, conversarCom } = useChat();
+  const { estado, usuarios, carregando, erro, recarregar, abrirConversa, conversarCom, irParaMensagem } = useChat();
   const [busca, setBusca] = useState('');
   const [aba, setAba] = useState('conversas');
+  const [novoGrupo, setNovoGrupo] = useState(false);
   const termo = normalizar(busca.trim());
+  const [achadas, setAchadas] = useState<ChatMensagem[] | null>(null);
+  const [buscando, setBuscando] = useState(false);
+  const [erroBusca, setErroBusca] = useState<ErroChat | null>(null);
+
+  // Busca no texto das mensagens (a partir de 2 letras, espera a pessoa parar de digitar).
+  useEffect(() => {
+    const q = busca.trim();
+    if (q.length < 2) {
+      setAchadas(null);
+      setErroBusca(null);
+      return;
+    }
+    let cancelado = false;
+    const t = window.setTimeout(async () => {
+      setBuscando(true);
+      try {
+        const r = await chatApi.buscar(q);
+        if (!cancelado) {
+          setAchadas(r);
+          setErroBusca(null);
+        }
+      } catch (e) {
+        if (!cancelado) setErroBusca(classificarErroChat(e));
+      } finally {
+        if (!cancelado) setBuscando(false);
+      }
+    }, 350);
+    return () => {
+      cancelado = true;
+      window.clearTimeout(t);
+    };
+  }, [busca]);
+
+  const abrirAchada = async (m: ChatMensagem) => {
+    try {
+      await irParaMensagem(m.conversaId, m.id);
+    } catch (e) {
+      toast.error(classificarErroChat(e).mensagem);
+    }
+  };
 
   const conversas = useMemo(() => {
     const lista = estado.ordem.map((id) => estado.conversas[id]).filter(Boolean);
@@ -66,9 +108,9 @@ export default function ChatListas() {
           <Input
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar por nome"
+            placeholder="Buscar nomes e mensagens"
             className="h-9 pl-8"
-            aria-label="Buscar conversas e pessoas"
+            aria-label="Buscar conversas, pessoas e mensagens"
           />
         </div>
       </div>
@@ -95,6 +137,44 @@ export default function ChatListas() {
                 <ItemConversa key={c.id} c={c} euId={user?.id} onAbrir={() => abrirConversa(c.id)} />
               ))}
             </ul>
+          )}
+          {!termo && (
+            <div className="px-3 py-2">
+              <Button size="sm" variant="ghost" onClick={() => setNovoGrupo(true)} className="w-full justify-start">
+                <Users size={14} className="mr-2" /> Novo grupo
+              </Button>
+            </div>
+          )}
+          {busca.trim().length >= 2 && (
+            <section aria-label="Mensagens encontradas" className="border-t">
+              <p className="px-3 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Mensagens</p>
+              {buscando && !achadas ? (
+                <div className="flex justify-center p-3"><Loader2 size={16} className="animate-spin text-muted-foreground" /></div>
+              ) : erroBusca ? (
+                <p className="p-3 text-xs text-destructive">{erroBusca.mensagem}</p>
+              ) : !achadas || achadas.length === 0 ? (
+                <p className="p-3 text-xs text-muted-foreground">Nenhuma mensagem com esse texto.</p>
+              ) : (
+                <ul>
+                  {achadas.map((m) => {
+                    const c = estado.conversas[m.conversaId];
+                    return (
+                      <li key={m.id}>
+                        <button type="button" onClick={() => void abrirAchada(m)} className="w-full px-3 py-2 text-left hover:bg-muted">
+                          <span className="flex items-baseline gap-2">
+                            <span className="flex-1 truncate text-xs font-medium">{c ? tituloConversa(c, user?.id) : 'Conversa'}</span>
+                            <span className="shrink-0 text-[11px] text-muted-foreground">{horaDaLista(m.enviadaEm)}</span>
+                          </span>
+                          <span className="line-clamp-2 text-xs text-muted-foreground">
+                            {m.remetenteId === user?.id ? 'Você: ' : `${m.remetenteNome.split(' ')[0]}: `}{m.texto}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
           )}
         </TabsContent>
 
@@ -129,28 +209,28 @@ export default function ChatListas() {
           )}
         </TabsContent>
       </Tabs>
+      <ChatNovoGrupoDialog aberto={novoGrupo} onFechar={() => setNovoGrupo(false)} />
     </div>
   );
 }
 
 function ItemConversa({ c, euId, onAbrir }: { c: ChatConversa; euId?: number; onAbrir: () => void }) {
   const { estado } = useChat();
-  const outro = outroParticipante(c, euId);
+  const ehGrupo = c.tipo === 'GRUPO';
+  const outro = ehGrupo ? undefined : outroParticipante(c, euId);
   const presenca = outro ? estado.presencas[outro.usuarioId] : undefined;
   const u = c.ultimaMensagem;
   const digitando = estado.digitando[c.id];
   const previa = digitando
-    ? 'digitando…'
+    ? ehGrupo ? `${digitando.nome.split(' ')[0]} está digitando…` : 'digitando…'
     : !u
       ? 'Sem mensagens'
-      : u.apagada
-        ? 'Mensagem apagada'
-        : `${u.remetenteId === euId ? 'Você: ' : ''}${u.texto ?? ''}`;
+      : previaMensagem(u, euId, ehGrupo);
   return (
     <li>
       <button type="button" onClick={onAbrir} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted">
         <ChatAvatar
-          usuarioId={outro?.usuarioId}
+          usuarioId={ehGrupo ? c.id : outro?.usuarioId}
           nome={tituloConversa(c, euId)}
           temFoto={outro?.temFoto}
           status={outro?.inativo ? undefined : presenca?.status}
@@ -165,7 +245,7 @@ function ItemConversa({ c, euId, onAbrir }: { c: ChatConversa; euId?: number; on
             </span>
           </span>
           <span className="flex items-center gap-1">
-            {u && u.remetenteId === euId && !digitando && <ChatChecks m={u} />}
+            {u && u.remetenteId === euId && u.tipo !== 'SISTEMA' && !digitando && <ChatChecks m={u} />}
             <span className={cn('flex-1 truncate text-xs', digitando ? 'text-primary' : 'text-muted-foreground')}>{previa}</span>
             {c.naoLidas > 0 && (
               <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">

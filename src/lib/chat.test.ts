@@ -5,10 +5,12 @@ import {
   corDoUsuario,
   iniciais,
   partesComLinks,
+  podeEditar,
   rotuloData,
   textoPresenca,
   urlDoSocket,
 } from './chat';
+import { CATEGORIAS_EMOJI, REACOES_RAPIDAS } from './chatEmojis';
 
 // 11/12/2026 15:30 no horário de Brasília
 const AGORA = new Date('2026-12-11T18:30:00Z');
@@ -108,5 +110,26 @@ describe('urlDoSocket', () => {
   it('troca http por ws e https por wss', () => {
     expect(urlDoSocket('http://localhost:8080')).toBe('ws://localhost:8080/ws');
     expect(urlDoSocket('https://someli-contabilidade.duckdns.org/')).toBe('wss://someli-contabilidade.duckdns.org/ws');
+  });
+});
+
+describe('podeEditar', () => {
+  const agora = new Date('2026-12-11T12:20:00Z');
+  const m = { remetenteId: 1, tipo: 'TEXTO', apagada: false, id: 5, enviadaEm: '2026-12-11T12:10:00Z' };
+  it('só a própria mensagem, de texto, até 15 minutos', () => {
+    expect(podeEditar(m, 1, agora)).toBe(true);
+    expect(podeEditar(m, 2, agora)).toBe(false);
+    expect(podeEditar({ ...m, enviadaEm: '2026-12-11T12:04:00Z' }, 1, agora)).toBe(false);
+    expect(podeEditar({ ...m, apagada: true }, 1, agora)).toBe(false);
+    expect(podeEditar({ ...m, tipo: 'SISTEMA' }, 1, agora)).toBe(false);
+    expect(podeEditar({ ...m, id: -3 }, 1, agora)).toBe(false);
+  });
+});
+
+describe('EMOJIS', () => {
+  it('categorias com emojis sem repetição e reações rápidas incluídas', () => {
+    const todos = CATEGORIAS_EMOJI.flatMap((c) => c.emojis);
+    expect(new Set(todos).size).toBe(todos.length);
+    REACOES_RAPIDAS.forEach((e) => expect(todos).toContain(e));
   });
 });

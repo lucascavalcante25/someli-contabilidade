@@ -58,6 +58,15 @@ class ChatAcessoTest {
     }
 
     @Test
+    void podeUsar_respondeSemLancar() {
+        when(authorizationService.hasPermission(ana, PermissaoCodigo.CHAT_USAR)).thenReturn(true);
+        org.assertj.core.api.Assertions.assertThat(acesso.podeUsar(ana)).isTrue();
+        ana.setAtivo(false);
+        org.assertj.core.api.Assertions.assertThat(acesso.podeUsar(ana)).isFalse();
+        org.assertj.core.api.Assertions.assertThat(acesso.podeUsar(null)).isFalse();
+    }
+
+    @Test
     void peloIdDoWebSocket_usuarioInativo_nega() {
         ana.setAtivo(false);
         when(usuarioRepository.findById(3L)).thenReturn(Optional.of(ana));

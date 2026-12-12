@@ -1,14 +1,27 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { ArrowDown, ArrowLeft, ArrowUp, Loader2, Lock, RotateCw, SendHorizontal, WifiOff } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Info, Loader2, Lock, RotateCw, WifiOff } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useChat } from '@/contexts/ChatContext';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { agruparPorData, classificarErroChat, textoPresenca, type ErroChat } from '@/lib/chat';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { agruparPorData, classificarErroChat, podeEditar, textoPresenca, type ErroChat } from '@/lib/chat';
 import { outroParticipante, tituloConversa, type ChatMensagem } from '@/lib/chatEstado';
 import ChatAvatar from './ChatAvatar';
-import ChatMensagemBolha from './ChatMensagemBolha';
+import ChatMensagemBolha, { type AcoesMensagem } from './ChatMensagemBolha';
+import ChatComposer from './ChatComposer';
+import ChatEncaminharDialog from './ChatEncaminharDialog';
+import ChatGrupoInfo from './ChatGrupoInfo';
 
 interface Props {
   conversaId: number;
@@ -17,22 +30,31 @@ interface Props {
 
 export default function ChatConversa({ conversaId, onVoltar }: Props) {
   const { user } = useAuth();
-  const { estado, carregarMensagens, carregarAntigas, enviar, tentarDeNovo, marcarLida, avisarDigitando } = useChat();
+  const {
+    estado, usuarios, carregarMensagens, carregarAntigas, carregarNovas, enviar, tentarDeNovo, marcarLida, avisarDigitando,
+    reagir, editar, apagar, irParaMensagem, alvo,
+  } = useChat();
   const conversa = estado.conversas[conversaId];
   const mensagens = useMemo(() => estado.mensagens[conversaId] ?? [], [estado.mensagens, conversaId]);
   const temMais = estado.temMais[conversaId] ?? false;
+  const temMaisNovas = estado.temMaisNovas[conversaId] ?? false;
   const carregado = estado.mensagens[conversaId] !== undefined;
 
   const [erro, setErro] = useState<ErroChat | null>(null);
   const [carregandoAntigas, setCarregandoAntigas] = useState(false);
-  const [texto, setTexto] = useState('');
+  const [respondendo, setRespondendo] = useState<ChatMensagem | null>(null);
+  const [editando, setEditando] = useState<ChatMensagem | null>(null);
+  const [encaminhando, setEncaminhando] = useState<ChatMensagem | null>(null);
+  const [apagando, setApagando] = useState<ChatMensagem | null>(null);
+  const [infoAberta, setInfoAberta] = useState(false);
+  const [destacada, setDestacada] = useState<number | null>(null);
+  const [carregandoNovas, setCarregandoNovas] = useState(false);
   const [longeDoFim, setLongeDoFim] = useState(false);
   /** Primeira não lida no momento em que a conversa foi aberta (o contador zera logo depois). */
   const [primeiraNaoLida, setPrimeiraNaoLida] = useState<number | null>(conversa?.primeiraNaoLidaId ?? null);
   const [naoLidaVisivel, setNaoLidaVisivel] = useState(false);
 
   const listaRef = useRef<HTMLDivElement>(null);
-  const campoRef = useRef<HTMLTextAreaElement>(null);
   const alturaAntesRef = useRef<number | null>(null);
   const grudadoNoFimRef = useRef(true);
   const estadoTemMaisRef = useRef(temMais);
@@ -54,8 +76,10 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
   useEffect(() => {
     setPrimeiraNaoLida(estado.conversas[conversaId]?.primeiraNaoLidaId ?? null);
     grudadoNoFimRef.current = true;
-    void carregar();
-    campoRef.current?.focus();
+    setRespondendo(null);
+    setEditando(null);
+    // Aberta por um salto (busca), a lista já veio montada em volta da mensagem.
+    if (!(alvo && alvo.conversaId === conversaId && estado.mensagens[conversaId])) void carregar();
     // Só ao trocar de conversa.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversaId]);
@@ -64,6 +88,21 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
   useEffect(() => {
     if (carregado) marcarLida(conversaId);
   }, [carregado, mensagens.length, conversaId, marcarLida]);
+
+  // Salto para uma mensagem (busca ou citação): rola até ela e destaca por alguns segundos.
+  useEffect(() => {
+    if (!alvo || alvo.conversaId !== conversaId) return;
+    grudadoNoFimRef.current = false;
+    const t = window.setTimeout(() => {
+      listaRef.current?.querySelector(`[data-mensagem-id="${alvo.mensagemId}"]`)?.scrollIntoView({ block: 'center' });
+      setDestacada(alvo.mensagemId);
+    }, 50);
+    const apagarDestaque = window.setTimeout(() => setDestacada(null), 2500);
+    return () => {
+      window.clearTimeout(t);
+      window.clearTimeout(apagarDestaque);
+    };
+  }, [alvo, conversaId]);
 
   // Mantém a posição ao carregar páginas antigas; desce ao fim quando chega mensagem e já estava no fim.
   useLayoutEffect(() => {
@@ -96,6 +135,16 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
     grudadoNoFimRef.current = distanciaDoFim < 60;
     setLongeDoFim(distanciaDoFim > 300);
     conferirNaoLida();
+    if (distanciaDoFim < 80 && temMaisNovas && !carregandoNovas) {
+      setCarregandoNovas(true);
+      try {
+        await carregarNovas(conversaId);
+      } catch (e) {
+        toast.error(classificarErroChat(e).mensagem);
+      } finally {
+        setCarregandoNovas(false);
+      }
+    }
     if (el.scrollTop < 80 && temMais && !carregandoAntigas) {
       setCarregandoAntigas(true);
       alturaAntesRef.current = el.scrollHeight;
@@ -128,7 +177,16 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
     setNaoLidaVisivel(true);
   };
 
-  const irParaFim = () => {
+  const irParaFim = async () => {
+    if (temMaisNovas) {
+      grudadoNoFimRef.current = true;
+      try {
+        await carregarMensagens(conversaId);
+      } catch (e) {
+        toast.error(classificarErroChat(e).mensagem);
+      }
+      return;
+    }
     const el = listaRef.current;
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   };
@@ -138,26 +196,46 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
     toast.error(err.tipo === 'rede' ? 'Sem conexão: a mensagem não foi enviada. Toque nela para tentar de novo.' : err.mensagem);
   };
 
-  const mandar = () => {
-    const limpo = texto.trim();
-    if (!limpo) return;
-    setTexto('');
+  const mandar = (texto: string) => {
     grudadoNoFimRef.current = true;
-    enviar(conversaId, limpo).catch(avisarErroEnvio);
-    campoRef.current?.focus();
+    const resposta = respondendo;
+    setRespondendo(null);
+    enviar(conversaId, texto, resposta).catch(avisarErroEnvio);
+  };
+
+  const salvarEdicao = (texto: string) => {
+    const m = editando;
+    setEditando(null);
+    if (m) editar(m, texto).catch((e) => toast.error(classificarErroChat(e).mensagem));
   };
 
   const repetir = (m: ChatMensagem) => {
     tentarDeNovo(m).catch(avisarErroEnvio);
   };
 
-  // Campo cresce até 5 linhas.
-  useLayoutEffect(() => {
-    const el = campoRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
-  }, [texto]);
+  const erroAcao = (e: unknown) => toast.error(classificarErroChat(e).mensagem);
+
+  const acoes: AcoesMensagem = {
+    euId: user?.id,
+    podeEditar: (m) => podeEditar(m, user?.id),
+    nomeDe: (id) => usuarios.find((u) => u.id === id)?.nome ?? conversa?.participantes.find((p) => p.usuarioId === id)?.nome ?? 'Alguém',
+    onResponder: (m) => {
+      setEditando(null);
+      setRespondendo(m);
+    },
+    onReagir: (m, emoji) => void reagir(m, emoji).catch(erroAcao),
+    onEditar: (m) => {
+      setRespondendo(null);
+      setEditando(m);
+    },
+    onApagar: (m) => setApagando(m),
+    onEncaminhar: (m) => setEncaminhando(m),
+    onCopiar: (m) => {
+      if (!m.texto) return;
+      navigator.clipboard?.writeText(m.texto).then(() => toast.success('Texto copiado'), () => toast.error('Não foi possível copiar'));
+    },
+    onIrPara: (id) => void irParaMensagem(conversaId, id).catch(erroAcao),
+  };
 
   const grupos = useMemo(() => agruparPorData(mensagens), [mensagens]);
   const ehGrupo = conversa?.tipo === 'GRUPO';
@@ -180,16 +258,27 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
         {conversa && (
           <>
             <ChatAvatar
-              usuarioId={outro?.usuarioId}
+              usuarioId={ehGrupo ? conversa.id : outro?.usuarioId}
               nome={tituloConversa(conversa, user?.id)}
-              temFoto={outro?.temFoto}
-              status={outro?.inativo ? undefined : presenca?.status}
+              temFoto={ehGrupo ? false : outro?.temFoto}
+              status={ehGrupo || outro?.inativo ? undefined : presenca?.status}
               tamanho="sm"
             />
-            <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              disabled={!ehGrupo}
+              onClick={() => setInfoAberta(true)}
+              className="min-w-0 flex-1 text-left disabled:cursor-default"
+              aria-label={ehGrupo ? 'Ver participantes do grupo' : undefined}
+            >
               <p className="truncate text-sm font-semibold">{tituloConversa(conversa, user?.id)}</p>
               <p className={`truncate text-xs ${digitando ? 'text-primary' : 'text-muted-foreground'}`}>{linhaStatus}</p>
-            </div>
+            </button>
+            {ehGrupo && (
+              <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => setInfoAberta(true)} aria-label="Informações do grupo">
+                <Info size={18} />
+              </Button>
+            )}
           </>
         )}
       </header>
@@ -241,6 +330,8 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
                         minha={m.remetenteId === user?.id}
                         mostrarNome={ehGrupo && (i === 0 || g.itens[i - 1].remetenteId !== m.remetenteId)}
                         onTentarDeNovo={repetir}
+                        acoes={acoes}
+                        destacada={destacada === m.id}
                       />
                     </div>
                   ))}
@@ -254,44 +345,54 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
             <ArrowUp size={14} className="mr-1" /> Primeira não lida
           </Button>
         )}
-        {longeDoFim && (
-          <Button size="icon" variant="secondary" onClick={irParaFim} aria-label="Ir para a última mensagem" className="absolute bottom-2 right-3 z-20 h-9 w-9 rounded-full shadow">
+        {carregandoNovas && (
+          <div className="absolute bottom-2 left-1/2 -translate-x-1/2"><Loader2 size={16} className="animate-spin text-muted-foreground" /></div>
+        )}
+        {(longeDoFim || temMaisNovas) && (
+          <Button size="icon" variant="secondary" onClick={() => void irParaFim()} aria-label="Ir para a última mensagem" className="absolute bottom-2 right-3 z-20 h-9 w-9 rounded-full shadow">
             <ArrowDown size={16} />
           </Button>
         )}
       </div>
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          mandar();
+      <ChatComposer
+        desabilitado={outro?.inativo && !ehGrupo}
+        placeholder={outro?.inativo && !ehGrupo ? 'Este usuário está inativo' : 'Mensagem (Enter envia, Shift+Enter quebra linha)'}
+        respondendo={respondendo}
+        editando={editando}
+        euId={user?.id}
+        onCancelar={() => {
+          setRespondendo(null);
+          setEditando(null);
         }}
-        className="flex items-end gap-2 border-t p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
-      >
-        <textarea
-          ref={campoRef}
-          value={texto}
-          rows={1}
-          maxLength={4000}
-          disabled={outro?.inativo}
-          placeholder={outro?.inativo ? 'Este usuário está inativo' : 'Mensagem (Enter envia, Shift+Enter quebra linha)'}
-          aria-label="Escrever mensagem"
-          onChange={(e) => {
-            setTexto(e.target.value);
-            if (e.target.value.trim()) avisarDigitando(conversaId);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              mandar();
-            }
-          }}
-          className="min-h-[40px] flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-        />
-        <Button type="submit" size="icon" className="h-10 w-10 shrink-0" disabled={!texto.trim()} aria-label="Enviar">
-          <SendHorizontal size={18} />
-        </Button>
-      </form>
+        onEnviar={mandar}
+        onSalvarEdicao={salvarEdicao}
+        onDigitando={() => avisarDigitando(conversaId)}
+      />
+
+      <ChatEncaminharDialog mensagem={encaminhando} onFechar={() => setEncaminhando(null)} />
+      {conversa && ehGrupo && <ChatGrupoInfo conversa={conversa} aberto={infoAberta} onFechar={() => setInfoAberta(false)} />}
+      <AlertDialog open={!!apagando} onOpenChange={(a) => !a && setApagando(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Apagar a mensagem para todos?</AlertDialogTitle>
+            <AlertDialogDescription>O texto some para todos da conversa e não pode ser recuperado. Fica só o aviso "Mensagem apagada".</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                const m = apagando;
+                setApagando(null);
+                if (m) apagar(m).catch(erroAcao);
+              }}
+            >
+              Apagar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

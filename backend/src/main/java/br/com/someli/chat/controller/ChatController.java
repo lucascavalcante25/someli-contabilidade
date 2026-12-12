@@ -63,8 +63,17 @@ public class ChatController {
     public List<ChatMensagemDTO> mensagens(@PathVariable Long id,
                                            @RequestParam(required = false) Long antesDe,
                                            @RequestParam(required = false) Long depoisDe,
-                                           @RequestParam(required = false) Integer limite) {
+                                           @RequestParam(required = false) Integer limite,
+                                           @RequestParam(required = false) Long aoRedorDe) {
+        if (aoRedorDe != null) {
+            return chatService.historicoAoRedor(id, aoRedorDe);
+        }
         return chatService.historico(id, antesDe, depoisDe, limite);
+    }
+
+    @GetMapping("/busca")
+    public List<ChatMensagemDTO> buscar(@RequestParam String q, @RequestParam(required = false) Long conversaId) {
+        return chatService.buscar(q, conversaId);
     }
 
     @PostMapping("/conversas/{id}/mensagens")

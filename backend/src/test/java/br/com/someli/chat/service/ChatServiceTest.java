@@ -62,6 +62,7 @@ class ChatServiceTest {
     @Mock private ChatPresencaService presencaService;
     @Mock private ChatNotificador notificador;
     @Mock private ChatRateLimiter rateLimiter;
+    @Mock private br.com.someli.chat.repository.ChatReacaoRepository reacaoRepository;
 
     private ChatService service;
     private Usuario ana;
@@ -69,9 +70,13 @@ class ChatServiceTest {
 
     @BeforeEach
     void setUp() {
+        Clock clock = Clock.fixed(AGORA, ZoneOffset.UTC);
+        ChatMontador montador = new ChatMontador(usuarioRepository, reciboRepository, mensagemRepository, reacaoRepository);
+        ChatPublicador publicador = new ChatPublicador(participanteRepository, reciboRepository, mensagemRepository,
+                conversaRepository, notificador, montador, clock);
         service = new ChatService(acesso, conversaRepository, participanteRepository, mensagemRepository,
-                reciboRepository, usuarioRepository, presencaService, notificador, rateLimiter,
-                Clock.fixed(AGORA, ZoneOffset.UTC));
+                reciboRepository, usuarioRepository, presencaService, notificador, rateLimiter, montador, publicador,
+                clock);
         ana = usuario(1L, "Ana");
         bruno = usuario(2L, "Bruno");
         when(acesso.usuarioAtual()).thenReturn(ana);
@@ -271,6 +276,71 @@ class ChatServiceTest {
         List<ChatMensagemDTO> lista = service.historico(10L, null, null, 30);
         assertThat(lista.get(0).remetenteInativo()).isTrue();
         assertThat(lista.get(0).remetenteNome()).isEqualTo("Bruno");
+    }
+
+    @Test
+    void enviar_respondendo_guardaAReferencia() {
+        ChatMensagem original = msg(300L, 2L, "Pergunta");
+        when(mensagemRepository.findById(300L)).thenReturn(Optional.of(original));
+        when(mensagemRepository.findAllById(anyCollection())).thenReturn(List.of(original));
+
+        ChatMensagemDTO dto = service.enviar(10L, new EnviarMensagemRequest("Resposta", "a9", 300L));
+
+        ArgumentCaptor<ChatMensagem> salva = ArgumentCaptor.forClass(ChatMensagem.class);
+        verify(mensagemRepository).save(salva.capture());
+        assertThat(salva.getValue().getRespostaAId()).isEqualTo(300L);
+        assertThat(dto.respostaA().texto()).isEqualTo("Pergunta");
+    }
+
+    @Test
+    void enviar_respondendoMensagemDeOutraConversa_recusa() {
+        ChatMensagem deOutra = msg(300L, 2L, "Outra");
+        deOutra.setConversaId(99L);
+        when(mensagemRepository.findById(300L)).thenReturn(Optional.of(deOutra));
+        assertThatThrownBy(() -> service.enviar(10L, new EnviarMensagemRequest("Resposta", "a9", 300L)))
+                .isInstanceOf(RegraNegocioException.class);
+        verify(mensagemRepository, never()).save(any());
+    }
+
+    @Test
+    void buscar_textoCurto_recusa() {
+        assertThatThrownBy(() -> service.buscar("a", null)).isInstanceOf(RegraNegocioException.class);
+    }
+
+    @Test
+    void buscar_soNasMinhasConversas_eTrataCuringasComoTexto() {
+        when(participanteRepository.findByUsuarioIdAndSaiuEmIsNull(1L)).thenReturn(List.of(
+                new ChatParticipante(10L, 1L, ChatParticipante.MEMBRO), new ChatParticipante(11L, 1L, ChatParticipante.MEMBRO)));
+        when(mensagemRepository.buscar(anyCollection(), any(), any())).thenReturn(List.of(msg(400L, 2L, "100% pago")));
+
+        List<ChatMensagemDTO> achadas = service.buscar(" 100% ", null);
+
+        assertThat(achadas).extracting(ChatMensagemDTO::id).containsExactly(400L);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<java.util.Collection<Long>> ids = ArgumentCaptor.forClass(java.util.Collection.class);
+        ArgumentCaptor<String> padrao = ArgumentCaptor.forClass(String.class);
+        verify(mensagemRepository).buscar(ids.capture(), padrao.capture(), any());
+        assertThat(ids.getValue()).containsExactlyInAnyOrder(10L, 11L);
+        assertThat(padrao.getValue()).isEqualTo("%100\\%%");
+    }
+
+    @Test
+    void buscar_numaConversaAlheia_nega() {
+        doThrow(new AcessoNegadoException("Você não participa desta conversa")).when(acesso).exigirParticipante(99L, 1L);
+        assertThatThrownBy(() -> service.buscar("boleto", 99L)).isInstanceOf(AcessoNegadoException.class);
+    }
+
+    @Test
+    void historico_aoRedorDeUmaMensagem_trazAntesEDepois() {
+        when(mensagemRepository.findByConversaIdAndIdLessThanEqualOrderByIdDesc(eq(10L), eq(400L), any()))
+                .thenReturn(List.of(msg(400L, 2L, "alvo"), msg(399L, 2L, "antes")));
+        when(mensagemRepository.findByConversaIdAndIdGreaterThanOrderByIdAsc(eq(10L), eq(400L), any()))
+                .thenReturn(List.of(msg(401L, 1L, "depois")));
+        when(reciboRepository.findByUsuarioIdAndMensagemIdInAndEntregueEmIsNull(eq(1L), anyList())).thenReturn(List.of());
+
+        List<ChatMensagemDTO> lista = service.historicoAoRedor(10L, 400L);
+
+        assertThat(lista).extracting(ChatMensagemDTO::id).containsExactly(399L, 400L, 401L);
     }
 
     private static ChatMensagem msg(Long id, Long remetente, String texto) {

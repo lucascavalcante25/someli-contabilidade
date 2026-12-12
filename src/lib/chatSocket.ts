@@ -3,7 +3,16 @@ import { Client, ReconnectionTimeMode } from '@stomp/stompjs';
 export type EstadoConexao = 'conectando' | 'conectado' | 'desconectado';
 
 export interface EventoChat {
-  tipo: 'MENSAGEM_NOVA' | 'RECIBOS' | 'LEITURA' | 'DIGITANDO' | 'PRESENCA';
+  tipo:
+    | 'MENSAGEM_NOVA'
+    | 'MENSAGEM_ATUALIZADA'
+    | 'RECIBOS'
+    | 'LEITURA'
+    | 'DIGITANDO'
+    | 'PRESENCA'
+    | 'CONVERSA_ATUALIZADA'
+    | 'CONVERSA_REMOVIDA'
+    | 'CONVERSAS_MUDARAM';
   dados: unknown;
 }
 
@@ -62,6 +71,12 @@ export function criarChatSocket(o: Opcoes) {
     ativar: () => client.activate(),
     desativar: () => client.deactivate(),
     conectado: () => client.connected,
+    /** Celular voltando do segundo plano ou rede voltando: tenta já, sem esperar o intervalo de nova tentativa. */
+    reconectarJa: async () => {
+      if (client.connected) return;
+      await client.deactivate();
+      client.activate();
+    },
     digitando: (conversaId: number) => publicar('/app/chat.digitando', { conversaId }),
     entregue: (mensagemIds: number[]) => publicar('/app/chat.entregue', { mensagemIds }),
     atividade: (ativo: boolean) => publicar('/app/presenca.atividade', { ativo }),

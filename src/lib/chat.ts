@@ -94,11 +94,37 @@ export const chatApi = {
     q.set('limite', String(params.limite ?? TAMANHO_PAGINA));
     return chamar<ChatMensagem[]>(`/chat/conversas/${conversaId}/mensagens?${q.toString()}`);
   },
-  enviar: (conversaId: number, texto: string, idEnvio: string) =>
+  enviar: (conversaId: number, texto: string, idEnvio: string, respostaAId?: number | null) =>
     chamar<ChatMensagem>(`/chat/conversas/${conversaId}/mensagens`, {
       method: 'POST',
-      body: JSON.stringify({ texto, idEnvio }),
+      body: JSON.stringify({ texto, idEnvio, respostaAId: respostaAId ?? null }),
     }),
+  mensagensAoRedor: (conversaId: number, mensagemId: number) =>
+    chamar<ChatMensagem[]>(`/chat/conversas/${conversaId}/mensagens?aoRedorDe=${mensagemId}`),
+  buscar: (termo: string, conversaId?: number) => {
+    const q = new URLSearchParams({ q: termo });
+    if (conversaId) q.set('conversaId', String(conversaId));
+    return chamar<ChatMensagem[]>(`/chat/busca?${q.toString()}`);
+  },
+  reagir: (mensagemId: number, emoji: string) =>
+    chamar<ChatMensagem>(`/chat/mensagens/${mensagemId}/reacoes`, { method: 'POST', body: JSON.stringify({ emoji }) }),
+  editar: (mensagemId: number, texto: string) =>
+    chamar<ChatMensagem>(`/chat/mensagens/${mensagemId}`, { method: 'PUT', body: JSON.stringify({ texto }) }),
+  apagar: (mensagemId: number) => chamar<ChatMensagem>(`/chat/mensagens/${mensagemId}`, { method: 'DELETE' }),
+  encaminhar: (mensagemId: number, conversaIds: number[]) =>
+    chamar<ChatMensagem[]>(`/chat/mensagens/${mensagemId}/encaminhar`, {
+      method: 'POST',
+      body: JSON.stringify({ conversaIds }),
+    }),
+  criarGrupo: (nome: string, participantes: number[]) =>
+    chamar<ChatConversa>('/chat/grupos', { method: 'POST', body: JSON.stringify({ nome, participantes }) }),
+  renomearGrupo: (id: number, nome: string) =>
+    chamar<ChatConversa>(`/chat/grupos/${id}`, { method: 'PUT', body: JSON.stringify({ nome }) }),
+  adicionarAoGrupo: (id: number, usuarioIds: number[]) =>
+    chamar<ChatConversa>(`/chat/grupos/${id}/participantes`, { method: 'POST', body: JSON.stringify({ usuarioIds }) }),
+  removerDoGrupo: (id: number, usuarioId: number) =>
+    chamar<ChatConversa>(`/chat/grupos/${id}/participantes/${usuarioId}`, { method: 'DELETE' }),
+  sairDoGrupo: (id: number) => chamar<void>(`/chat/grupos/${id}/sair`, { method: 'POST' }),
   marcarLida: (conversaId: number, ateMensagemId: number) =>
     chamar<void>(`/chat/conversas/${conversaId}/leitura`, { method: 'POST', body: JSON.stringify({ ateMensagemId }) }),
   marcarEntregues: (mensagemIds: number[]) =>
@@ -239,4 +265,18 @@ export function partesComLinks(texto: string): ParteTexto[] {
   }
   if (ultimo < texto.length) partes.push({ tipo: 'texto', valor: texto.slice(ultimo) });
   return partes.length ? partes : [{ tipo: 'texto', valor: texto }];
+}
+
+// ------------------------------------------------------------------ ações
+
+/** Mesmo prazo do backend (app.chat.editar-ate-minutos, padrão 15). */
+export const EDITAR_ATE_MINUTOS = 15;
+
+export function podeEditar(
+  m: { remetenteId: number; tipo: string; apagada: boolean; id: number; enviadaEm: string },
+  euId: number | undefined,
+  agora: Date = new Date(),
+): boolean {
+  if (m.remetenteId !== euId || m.tipo !== 'TEXTO' || m.apagada || m.id < 0) return false;
+  return agora.getTime() - Date.parse(m.enviadaEm) <= EDITAR_ATE_MINUTOS * 60_000;
 }

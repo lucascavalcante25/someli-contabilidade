@@ -51,6 +51,8 @@ public class ChatService {
 
     static final int LIMITE_PADRAO = 30;
     static final int LIMITE_MAXIMO = 100;
+    static final int CONTEXTO = 15;
+    static final int LIMITE_BUSCA = 50;
 
     private final ChatAcesso acesso;
     private final ChatConversaRepository conversaRepository;
@@ -61,6 +63,8 @@ public class ChatService {
     private final ChatPresencaService presencaService;
     private final ChatNotificador notificador;
     private final ChatRateLimiter rateLimiter;
+    private final ChatMontador montador;
+    private final ChatPublicador publicador;
     private final Clock clock;
 
     public ChatService(ChatAcesso acesso,
@@ -72,6 +76,8 @@ public class ChatService {
                        ChatPresencaService presencaService,
                        ChatNotificador notificador,
                        ChatRateLimiter rateLimiter,
+                       ChatMontador montador,
+                       ChatPublicador publicador,
                        Clock clock) {
         this.acesso = acesso;
         this.conversaRepository = conversaRepository;
@@ -82,6 +88,8 @@ public class ChatService {
         this.presencaService = presencaService;
         this.notificador = notificador;
         this.rateLimiter = rateLimiter;
+        this.montador = montador;
+        this.publicador = publicador;
         this.clock = clock;
     }
 
@@ -137,15 +145,15 @@ public class ChatService {
         Set<Long> usuarioIds = new HashSet<>();
         participantesPorConversa.values().forEach(l -> l.forEach(p -> usuarioIds.add(p.getUsuarioId())));
         ultimas.values().forEach(m -> usuarioIds.add(m.getRemetenteId()));
-        Map<Long, Usuario> usuarios = carregarUsuarios(usuarioIds);
-        Map<Long, String> statusUltimas = statusDasMinhas(eu.getId(), ultimas.values());
+        Map<Long, Usuario> usuarios = montador.usuarios(usuarioIds);
+        Map<Long, ChatMensagemDTO> ultimasDto = montador.mensagens(eu.getId(), new ArrayList<>(ultimas.values())).stream()
+                .collect(Collectors.toMap(ChatMensagemDTO::conversaId, Function.identity()));
 
         return conversas.stream()
                 .map(c -> {
-                    ChatMensagem ultima = ultimas.get(c.getId());
                     Object[] nl = naoLidas.get(c.getId());
-                    return montarConversa(c, participantesPorConversa.getOrDefault(c.getId(), List.of()), usuarios,
-                            ultima == null ? null : paraDto(ultima, usuarios, statusUltimas.get(ultima.getId())),
+                    return montador.conversa(c, participantesPorConversa.getOrDefault(c.getId(), List.of()), usuarios,
+                            ultimasDto.get(c.getId()),
                             nl == null ? 0 : (Long) nl[1], nl == null ? null : (Long) nl[2],
                             minhaParticipacao.get(c.getId()));
                 })
@@ -184,7 +192,7 @@ public class ChatService {
         List<ChatParticipante> participantes = List.of(
                 new ChatParticipante(conversa.getId(), eu.getId(), ChatParticipante.MEMBRO),
                 new ChatParticipante(conversa.getId(), outroId, ChatParticipante.MEMBRO));
-        return montarConversa(conversa, participantes, usuarios, null, 0, null, null);
+        return montador.conversa(conversa, participantes, usuarios, null, 0, null, null);
     }
 
     // ---------------------------------------------------------------- mensagens
@@ -223,10 +231,59 @@ public class ChatService {
             marcarEntregues(eu.getId(), dosOutros);
         }
 
-        Map<Long, Usuario> usuarios = carregarUsuarios(
-                mensagens.stream().map(ChatMensagem::getRemetenteId).collect(Collectors.toSet()));
-        Map<Long, String> status = statusDasMinhas(eu.getId(), mensagens);
-        return mensagens.stream().map(m -> paraDto(m, usuarios, status.get(m.getId()))).toList();
+        return montador.mensagens(eu.getId(), mensagens);
+    }
+
+    /** Página em volta de uma mensagem (resultado de busca): até 15 antes, ela, e até 15 depois. */
+    @Transactional
+    public List<ChatMensagemDTO> historicoAoRedor(Long conversaId, Long mensagemId) {
+        Usuario eu = acesso.usuarioAtual();
+        acesso.exigirParticipante(conversaId, eu.getId());
+        List<ChatMensagem> mensagens = new ArrayList<>(mensagemRepository
+                .findByConversaIdAndIdLessThanEqualOrderByIdDesc(conversaId, mensagemId, PageRequest.of(0, CONTEXTO + 1)));
+        mensagens.addAll(mensagemRepository
+                .findByConversaIdAndIdGreaterThanOrderByIdAsc(conversaId, mensagemId, PageRequest.of(0, CONTEXTO)));
+        mensagens.sort(Comparator.comparing(ChatMensagem::getId));
+        List<Long> dosOutros = mensagens.stream()
+                .filter(m -> !m.getRemetenteId().equals(eu.getId()))
+                .map(ChatMensagem::getId)
+                .toList();
+        if (!dosOutros.isEmpty()) {
+            marcarEntregues(eu.getId(), dosOutros);
+        }
+        return montador.mensagens(eu.getId(), mensagens);
+    }
+
+    /**
+     * Busca no texto das mensagens das conversas de que o usuário participa (ou só numa delas).
+     * Mensagens apagadas e avisos do sistema ficam de fora. O termo não vai para o log.
+     */
+    @Transactional(readOnly = true)
+    public List<ChatMensagemDTO> buscar(String termo, Long conversaId) {
+        Usuario eu = acesso.usuarioAtual();
+        String q = termo == null ? "" : termo.strip();
+        if (q.length() < 2) {
+            throw new RegraNegocioException("Digite ao menos 2 letras para buscar");
+        }
+        if (q.length() > 100) {
+            throw new RegraNegocioException("A busca tem no máximo 100 caracteres");
+        }
+        Collection<Long> conversas;
+        if (conversaId != null) {
+            acesso.exigirParticipante(conversaId, eu.getId());
+            conversas = List.of(conversaId);
+        } else {
+            conversas = participanteRepository.findByUsuarioIdAndSaiuEmIsNull(eu.getId()).stream()
+                    .map(ChatParticipante::getConversaId)
+                    .toList();
+        }
+        if (conversas.isEmpty()) {
+            return List.of();
+        }
+        String padrao = "%" + q.toLowerCase(java.util.Locale.ROOT)
+                .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+        List<ChatMensagem> achadas = mensagemRepository.buscar(conversas, padrao, PageRequest.of(0, LIMITE_BUSCA));
+        return montador.mensagens(eu.getId(), achadas);
     }
 
     @Transactional
@@ -239,45 +296,37 @@ public class ChatService {
             var jaGravada = mensagemRepository.findByRemetenteIdAndIdEnvio(eu.getId(), idEnvio);
             if (jaGravada.isPresent()) {
                 ChatMensagem m = jaGravada.get();
-                Map<Long, String> status = statusDasMinhas(eu.getId(), List.of(m));
-                return paraDto(m, Map.of(eu.getId(), eu), status.getOrDefault(m.getId(), StatusEntrega.ENVIADA.name()));
+                return montador.mensagem(eu.getId(), m);
             }
         }
         String texto = req.texto() == null ? "" : req.texto().strip();
         if (texto.isEmpty()) {
             throw new RegraNegocioException("Escreva a mensagem");
         }
+        if (req.respostaAId() != null) {
+            boolean mesmaConversa = mensagemRepository.findById(req.respostaAId())
+                    .map(r -> r.getConversaId().equals(conversaId))
+                    .orElse(false);
+            if (!mesmaConversa) {
+                throw new RegraNegocioException("A mensagem respondida não é desta conversa");
+            }
+        }
         rateLimiter.consumir(eu.getId());
 
-        Instant agora = Instant.now(clock);
         ChatMensagem m = new ChatMensagem();
         m.setConversaId(conversaId);
         m.setRemetenteId(eu.getId());
         m.setTipo(ChatMensagem.TEXTO);
         m.setTexto(texto);
         m.setIdEnvio(idEnvio);
-        m.setEnviadaEm(agora);
-        ChatMensagem salva = mensagemRepository.save(m);
-
-        List<ChatParticipante> participantes = participanteRepository.findByConversaIdAndSaiuEmIsNull(conversaId);
-        List<ChatRecibo> recibos = participantes.stream()
-                .filter(p -> !p.getUsuarioId().equals(eu.getId()))
-                .map(p -> new ChatRecibo(salva.getId(), p.getUsuarioId()))
-                .toList();
-        reciboRepository.saveAll(recibos);
-
-        conversaRepository.findById(conversaId).ifPresent(c -> {
-            c.setUltimaMensagemEm(agora);
-            conversaRepository.save(c);
-        });
-
-        ChatMensagemDTO paraOsOutros = paraDto(salva, Map.of(eu.getId(), eu), null);
-        ChatMensagemDTO paraMim = paraOsOutros.comStatus(StatusEntrega.ENVIADA.name());
-        for (ChatParticipante p : participantes) {
-            boolean souEu = p.getUsuarioId().equals(eu.getId());
-            notificador.paraUsuario(p.getUsuarioId(), new ChatEvento("MENSAGEM_NOVA", souEu ? paraMim : paraOsOutros));
+        m.setRespostaAId(req.respostaAId());
+        m.setEnviadaEm(Instant.now(clock));
+        ChatMensagemDTO enviada = publicador.publicar(m);
+        if (req.respostaAId() == null) {
+            return enviada;
         }
-        return paraMim;
+        // A prévia da resposta vem montada para quem enviou.
+        return montador.mensagem(eu.getId(), m).comStatus(enviada.status());
     }
 
     @Transactional
@@ -354,7 +403,7 @@ public class ChatService {
 
     private void avisarRemetentes(Collection<Long> mensagemIds) {
         Set<Long> ids = new HashSet<>(mensagemIds);
-        Map<Long, StatusEntrega> status = resumir(ids);
+        Map<Long, StatusEntrega> status = montador.resumir(ids);
         Map<Long, Map<Long, List<ReciboStatusDTO.Item>>> porRemetenteEConversa = new LinkedHashMap<>();
         for (ChatMensagem m : mensagemRepository.findAllById(ids)) {
             StatusEntrega s = status.getOrDefault(m.getId(), StatusEntrega.ENVIADA);
@@ -367,70 +416,7 @@ public class ChatService {
                 notificador.paraUsuario(remetente, new ChatEvento("RECIBOS", new ReciboStatusDTO(conversaId, itens)))));
     }
 
-    private Map<Long, StatusEntrega> resumir(Collection<Long> mensagemIds) {
-        Map<Long, StatusEntrega> status = new HashMap<>();
-        if (mensagemIds.isEmpty()) {
-            return status;
-        }
-        for (Object[] linha : reciboRepository.resumirPorMensagem(mensagemIds)) {
-            status.put((Long) linha[0], StatusEntrega.de((Long) linha[1], (Long) linha[2], (Long) linha[3]));
-        }
-        return status;
-    }
-
-    private Map<Long, String> statusDasMinhas(Long euId, Collection<ChatMensagem> mensagens) {
-        List<Long> minhas = mensagens.stream()
-                .filter(m -> m.getRemetenteId().equals(euId))
-                .map(ChatMensagem::getId)
-                .toList();
-        Map<Long, String> saida = new HashMap<>();
-        if (minhas.isEmpty()) {
-            return saida;
-        }
-        Map<Long, StatusEntrega> resumo = resumir(minhas);
-        for (Long id : minhas) {
-            saida.put(id, resumo.getOrDefault(id, StatusEntrega.ENVIADA).name());
-        }
-        return saida;
-    }
-
-    private Map<Long, Usuario> carregarUsuarios(Collection<Long> ids) {
-        Map<Long, Usuario> mapa = new HashMap<>();
-        if (ids.isEmpty()) {
-            return mapa;
-        }
-        for (Usuario u : usuarioRepository.findAllById(ids)) {
-            mapa.put(u.getId(), u);
-        }
-        return mapa;
-    }
-
-    private ChatMensagemDTO paraDto(ChatMensagem m, Map<Long, Usuario> usuarios, String status) {
-        Usuario remetente = usuarios.get(m.getRemetenteId());
-        boolean apagada = m.getApagadaEm() != null;
-        return new ChatMensagemDTO(m.getId(), m.getConversaId(), m.getRemetenteId(),
-                remetente == null ? "Usuário removido" : remetente.getNome(),
-                remetente == null || !Boolean.TRUE.equals(remetente.getAtivo()),
-                m.getTipo(), apagada ? null : m.getTexto(), m.getEnviadaEm(), m.getEditadaEm(), apagada,
-                m.getIdEnvio(), status);
-    }
-
-    private ChatConversaDTO montarConversa(ChatConversa c, List<ChatParticipante> participantes,
-                                           Map<Long, Usuario> usuarios, ChatMensagemDTO ultima, long naoLidas,
-                                           Long primeiraNaoLida, ChatParticipante minha) {
-        List<ChatParticipanteDTO> pessoas = participantes.stream()
-                .map(p -> {
-                    Usuario u = usuarios.get(p.getUsuarioId());
-                    return new ChatParticipanteDTO(p.getUsuarioId(), u == null ? "Usuário removido" : u.getNome(),
-                            u != null && temFoto(u), u == null || !Boolean.TRUE.equals(u.getAtivo()), p.getPapel());
-                })
-                .toList();
-        return new ChatConversaDTO(c.getId(), c.getTipo().name(), c.getNome(), c.getSetor(),
-                c.getFotoUrl() != null && !c.getFotoUrl().isBlank(), pessoas, ultima, naoLidas, primeiraNaoLida,
-                minha == null ? null : minha.getSilenciadoAte(), c.getUltimaMensagemEm());
-    }
-
     private static boolean temFoto(Usuario u) {
-        return u.getFotoUrl() != null && !u.getFotoUrl().isBlank();
+        return ChatMontador.temFoto(u);
     }
 }

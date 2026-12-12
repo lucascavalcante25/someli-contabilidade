@@ -19,6 +19,19 @@ export interface ChatParticipante {
   papel: string;
 }
 
+export interface ChatReacao {
+  emoji: string;
+  usuarioIds: number[];
+}
+
+export interface ChatResposta {
+  id: number;
+  remetenteId: number;
+  remetenteNome: string;
+  texto: string | null;
+  apagada: boolean;
+}
+
 export interface ChatMensagem {
   id: number;
   conversaId: number;
@@ -33,6 +46,9 @@ export interface ChatMensagem {
   idEnvio: string | null;
   /** Só nas minhas mensagens: ✓ ENVIADA, ✓✓ ENTREGUE, ✓✓ azul LIDA. */
   status: StatusEntrega | null;
+  respostaA: ChatResposta | null;
+  encaminhada: boolean;
+  reacoes: ChatReacao[];
   /** Só no navegador: mensagem ainda não confirmada pelo servidor. */
   estadoLocal?: 'enviando' | 'falhou';
 }
@@ -62,6 +78,8 @@ export interface ChatEstado {
   ordem: number[];
   mensagens: Record<number, ChatMensagem[]>;
   temMais: Record<number, boolean>;
+  /** Depois de saltar para uma mensagem antiga: há mensagens mais novas ainda não carregadas. */
+  temMaisNovas: Record<number, boolean>;
   presencas: Record<number, ChatPresenca>;
   digitando: Record<number, Digitando | undefined>;
 }
@@ -71,6 +89,7 @@ export const estadoInicial: ChatEstado = {
   ordem: [],
   mensagens: {},
   temMais: {},
+  temMaisNovas: {},
   presencas: {},
   digitando: {},
 };
@@ -78,7 +97,9 @@ export const estadoInicial: ChatEstado = {
 export type ChatAcao =
   | { tipo: 'CONVERSAS'; conversas: ChatConversa[] }
   | { tipo: 'CONVERSA'; conversa: ChatConversa }
-  | { tipo: 'MENSAGENS'; conversaId: number; mensagens: ChatMensagem[]; modo: 'recentes' | 'antigas' | 'novas'; temMais: boolean }
+  | { tipo: 'MENSAGENS'; conversaId: number; mensagens: ChatMensagem[]; modo: 'recentes' | 'antigas' | 'novas' | 'contexto'; temMais: boolean; temMaisNovas?: boolean }
+  | { tipo: 'MENSAGEM_ATUALIZADA'; mensagem: ChatMensagem }
+  | { tipo: 'CONVERSA_REMOVIDA'; conversaId: number }
   | { tipo: 'ENVIANDO'; mensagem: ChatMensagem }
   | { tipo: 'FALHOU'; conversaId: number; idEnvio: string }
   | { tipo: 'MENSAGEM_NOVA'; mensagem: ChatMensagem; euId: number; aberta: boolean }
@@ -140,9 +161,34 @@ export function chatReducer(s: ChatEstado, a: ChatAcao): ChatEstado {
     }
     case 'MENSAGENS': {
       const atuais = s.mensagens[a.conversaId] ?? [];
-      const lista = a.modo === 'recentes' && atuais.length === 0 ? mesclar([], a.mensagens) : mesclar(atuais, a.mensagens);
+      const saltou = s.temMaisNovas[a.conversaId] ?? false;
+      const substituir = a.modo === 'contexto' || (a.modo === 'recentes' && (atuais.length === 0 || saltou));
+      const lista = substituir ? mesclar([], a.mensagens) : mesclar(atuais, a.mensagens);
       const temMais = a.modo === 'novas' ? s.temMais : { ...s.temMais, [a.conversaId]: a.temMais };
-      return { ...s, mensagens: { ...s.mensagens, [a.conversaId]: lista }, temMais };
+      let temMaisNovas = s.temMaisNovas;
+      if (a.modo === 'contexto') temMaisNovas = { ...s.temMaisNovas, [a.conversaId]: !!a.temMaisNovas };
+      else if (a.modo === 'recentes') temMaisNovas = { ...s.temMaisNovas, [a.conversaId]: false };
+      else if (a.modo === 'novas' && saltou) temMaisNovas = { ...s.temMaisNovas, [a.conversaId]: a.temMais };
+      return { ...s, mensagens: { ...s.mensagens, [a.conversaId]: lista }, temMais, temMaisNovas };
+    }
+    case 'MENSAGEM_ATUALIZADA': {
+      const m = a.mensagem;
+      const atuais = s.mensagens[m.conversaId];
+      const trocar = (x: ChatMensagem): ChatMensagem =>
+        x.id === m.id ? { ...m, status: x.status ?? m.status, estadoLocal: x.estadoLocal } : x;
+      const mensagens = atuais ? { ...s.mensagens, [m.conversaId]: atuais.map(trocar) } : s.mensagens;
+      const conversa = s.conversas[m.conversaId];
+      const conversas = conversa?.ultimaMensagem?.id === m.id
+        ? { ...s.conversas, [m.conversaId]: { ...conversa, ultimaMensagem: trocar(conversa.ultimaMensagem) } }
+        : s.conversas;
+      return { ...s, mensagens, conversas };
+    }
+    case 'CONVERSA_REMOVIDA': {
+      const conversas = { ...s.conversas };
+      delete conversas[a.conversaId];
+      const mensagens = { ...s.mensagens };
+      delete mensagens[a.conversaId];
+      return { ...s, conversas, mensagens, ordem: ordenar(conversas) };
     }
     case 'ENVIANDO': {
       const atuais = s.mensagens[a.mensagem.conversaId] ?? [];
@@ -162,7 +208,9 @@ export function chatReducer(s: ChatEstado, a: ChatAcao): ChatEstado {
       const m = a.mensagem;
       const atuais = s.mensagens[m.conversaId];
       const jaTinha = atuais?.some((x) => x.id === m.id) ?? false;
-      const mensagens = atuais ? { ...s.mensagens, [m.conversaId]: mesclar(atuais, [m]) } : s.mensagens;
+      // Com um buraco depois de um salto, a mensagem nova só entra quando o fim for carregado.
+      const noBuraco = s.temMaisNovas[m.conversaId] ?? false;
+      const mensagens = atuais && !noBuraco ? { ...s.mensagens, [m.conversaId]: mesclar(atuais, [m]) } : s.mensagens;
       const conversa = s.conversas[m.conversaId];
       if (!conversa) return { ...s, mensagens };
       const deOutro = m.remetenteId !== a.euId;
@@ -249,4 +297,18 @@ export function tituloConversa(c: ChatConversa, euId: number | undefined): strin
   const outro = outroParticipante(c, euId);
   if (!outro) return 'Conversa';
   return outro.inativo ? `${outro.nome} (inativo)` : outro.nome;
+}
+
+/** Texto curto da última mensagem para a lista de conversas. */
+export function previaMensagem(m: ChatMensagem, euId: number | undefined, ehGrupo: boolean): string {
+  if (m.apagada) return 'Mensagem apagada';
+  if (m.tipo === 'SISTEMA') return m.texto ?? '';
+  const texto = m.texto ?? '';
+  if (m.remetenteId === euId) return `Você: ${texto}`;
+  return ehGrupo ? `${m.remetenteNome.split(' ')[0]}: ${texto}` : texto;
+}
+
+/** Dono de um grupo livre (grupo de setor não tem dono: é mantido pelo perfil). */
+export function souDono(c: ChatConversa, euId: number | undefined): boolean {
+  return c.tipo === 'GRUPO' && !c.setor && c.participantes.some((p) => p.usuarioId === euId && p.papel === 'DONO');
 }

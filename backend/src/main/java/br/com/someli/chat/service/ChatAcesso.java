@@ -52,6 +52,16 @@ public class ChatAcesso {
                 .orElseThrow(() -> new AcessoNegadoException("Você não participa desta conversa"));
     }
 
+    /** Para incluir alguém num grupo: mesma regra do acesso, sem lançar exceção. */
+    public boolean podeUsar(Usuario u) {
+        try {
+            validar(u);
+            return true;
+        } catch (AcessoNegadoException e) {
+            return false;
+        }
+    }
+
     private Usuario validar(Usuario u) {
         if (u == null || !Boolean.TRUE.equals(u.getAtivo())) {
             throw new AcessoNegadoException("Usuário inativo");

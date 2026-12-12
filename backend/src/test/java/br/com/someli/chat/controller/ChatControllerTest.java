@@ -57,7 +57,9 @@ class ChatControllerTest {
                 get("/chat/conversas/10/mensagens"),
                 post("/chat/conversas/10/mensagens").contentType(MediaType.APPLICATION_JSON).content(MSG),
                 post("/chat/conversas/10/leitura").contentType(MediaType.APPLICATION_JSON).content("{\"ateMensagemId\":5}"),
-                post("/chat/mensagens/entregues").contentType(MediaType.APPLICATION_JSON).content("{\"mensagemIds\":[5]}"));
+                post("/chat/mensagens/entregues").contentType(MediaType.APPLICATION_JSON).content("{\"mensagemIds\":[5]}"),
+                get("/chat/busca").param("q", "boleto"),
+                get("/chat/conversas/10/mensagens").param("aoRedorDe", "5"));
     }
 
     @Test
@@ -81,6 +83,8 @@ class ChatControllerTest {
         when(chatService.enviar(anyLong(), any())).thenThrow(negado);
         doThrow(negado).when(chatService).marcarLida(anyLong(), anyLong());
         doThrow(negado).when(chatService).marcarEntreguesDoAtual(anyList());
+        when(chatService.buscar(any(), any())).thenThrow(negado);
+        when(chatService.historicoAoRedor(anyLong(), anyLong())).thenThrow(negado);
 
         for (RequestBuilder r : todos()) {
             mockMvc.perform(r).andExpect(status().isForbidden());
@@ -115,6 +119,16 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser
+    void jsonMalformado_400_naoErroInterno() throws Exception {
+        mockMvc.perform(post("/chat/conversas/10/mensagens").contentType(MediaType.APPLICATION_JSON)
+                .content(new byte[]{'{', '"', 't', 'e', 'x', 't', 'o', '"', ':', '"', (byte) 0xE1, ' ', '"', '}'}))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Não foi possível ler os dados enviados"));
+        verifyNoInteractions(chatService);
+    }
+
+    @Test
+    @WithMockUser
     void enviar_acimaDoLimite_429() throws Exception {
         when(chatService.enviar(eq(10L), any())).thenThrow(new LimiteRequisicoesException("Muitas mensagens"));
         mockMvc.perform(post("/chat/conversas/10/mensagens").contentType(MediaType.APPLICATION_JSON).content(MSG))
@@ -125,7 +139,8 @@ class ChatControllerTest {
     @WithMockUser
     void enviar_devolveAMensagemGravada() throws Exception {
         when(chatService.enviar(eq(10L), any())).thenReturn(new ChatMensagemDTO(500L, 10L, 1L, "Ana", false,
-                "TEXTO", "Bom dia", Instant.parse("2026-12-11T15:30:00Z"), null, false, "abc-1", "ENVIADA"));
+                "TEXTO", "Bom dia", Instant.parse("2026-12-11T15:30:00Z"), null, false, "abc-1", "ENVIADA", null, false,
+                List.of()));
         mockMvc.perform(post("/chat/conversas/10/mensagens").contentType(MediaType.APPLICATION_JSON).content(MSG))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(500))

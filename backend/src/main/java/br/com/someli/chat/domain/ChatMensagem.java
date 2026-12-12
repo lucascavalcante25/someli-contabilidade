@@ -15,6 +15,7 @@ import java.time.Instant;
 public class ChatMensagem {
 
     public static final String TEXTO = "TEXTO";
+    public static final String SISTEMA = "SISTEMA";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

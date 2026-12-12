@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatReducer, estadoInicial, totalNaoLidas, type ChatMensagem, type ChatConversa } from './chatEstado';
+import { chatReducer, estadoInicial, previaMensagem, souDono, totalNaoLidas, type ChatMensagem, type ChatConversa } from './chatEstado';
 
 const conversa = (id: number, extra: Partial<ChatConversa> = {}): ChatConversa => ({
   id,
@@ -32,6 +32,9 @@ const msg = (id: number, extra: Partial<ChatMensagem> = {}): ChatMensagem => ({
   apagada: false,
   idEnvio: null,
   status: null,
+  respostaA: null,
+  encaminhada: false,
+  reacoes: [],
   ...extra,
 });
 
@@ -114,5 +117,81 @@ describe('chatReducer', () => {
       presenca: { usuarioId: 2, status: 'AUSENTE', online: true, frase: 'Almoço', vistoPorUltimo: null },
     });
     expect(s.presencas[2].status).toBe('AUSENTE');
+  });
+});
+
+describe('fase 2: mensagens ricas e grupos', () => {
+  const comMensagens = () => {
+    let s = chatReducer(estadoInicial, { tipo: 'CONVERSAS', conversas: [conversa(10)] });
+    s = chatReducer(s, { tipo: 'MENSAGENS', conversaId: 10, mensagens: [msg(1), msg(2, { remetenteId: 1, status: 'LIDA' })], modo: 'recentes', temMais: false });
+    return s;
+  };
+
+  it('mensagem atualizada (edição, reação) troca o conteúdo e mantém o status que já se conhecia', () => {
+    let s = comMensagens();
+    s = chatReducer(s, {
+      tipo: 'MENSAGEM_ATUALIZADA',
+      mensagem: msg(2, { remetenteId: 1, texto: 'editada', editadaEm: '2026-12-11T12:01:00Z', status: null, reacoes: [{ emoji: '👍', usuarioIds: [2] }] }),
+    });
+    const m = s.mensagens[10].find((x) => x.id === 2)!;
+    expect(m.texto).toBe('editada');
+    expect(m.status).toBe('LIDA');
+    expect(m.reacoes).toEqual([{ emoji: '👍', usuarioIds: [2] }]);
+  });
+
+  it('mensagem apagada que era a última muda a prévia da lista', () => {
+    let s = comMensagens();
+    s = chatReducer(s, { tipo: 'MENSAGEM_NOVA', mensagem: msg(3), euId: 1, aberta: true });
+    s = chatReducer(s, { tipo: 'MENSAGEM_ATUALIZADA', mensagem: msg(3, { texto: null, apagada: true }) });
+    expect(s.conversas[10].ultimaMensagem?.apagada).toBe(true);
+  });
+
+  it('conversa removida (saiu ou foi removido do grupo) some da lista', () => {
+    let s = comMensagens();
+    s = chatReducer(s, { tipo: 'CONVERSA_REMOVIDA', conversaId: 10 });
+    expect(s.conversas[10]).toBeUndefined();
+    expect(s.ordem).toEqual([]);
+    expect(s.mensagens[10]).toBeUndefined();
+  });
+
+  it('ao saltar para uma mensagem antiga, mensagens novas não entram no meio do buraco', () => {
+    let s = comMensagens();
+    s = chatReducer(s, { tipo: 'MENSAGENS', conversaId: 10, mensagens: [msg(100), msg(101)], modo: 'contexto', temMais: true, temMaisNovas: true });
+    expect(s.mensagens[10].map((m) => m.id)).toEqual([100, 101]);
+    expect(s.temMaisNovas[10]).toBe(true);
+
+    s = chatReducer(s, { tipo: 'MENSAGEM_NOVA', mensagem: msg(900), euId: 1, aberta: true });
+    expect(s.mensagens[10].map((m) => m.id)).toEqual([100, 101]);
+    expect(s.conversas[10].ultimaMensagem?.id).toBe(900);
+
+    s = chatReducer(s, { tipo: 'MENSAGENS', conversaId: 10, mensagens: [msg(102)], modo: 'novas', temMais: false });
+    expect(s.mensagens[10].map((m) => m.id)).toEqual([100, 101, 102]);
+    expect(s.temMaisNovas[10]).toBe(false);
+  });
+
+  it('voltar às recentes depois de um salto troca a lista inteira', () => {
+    let s = comMensagens();
+    s = chatReducer(s, { tipo: 'MENSAGENS', conversaId: 10, mensagens: [msg(100)], modo: 'contexto', temMais: true, temMaisNovas: true });
+    s = chatReducer(s, { tipo: 'MENSAGENS', conversaId: 10, mensagens: [msg(899), msg(900)], modo: 'recentes', temMais: true });
+    expect(s.mensagens[10].map((m) => m.id)).toEqual([899, 900]);
+    expect(s.temMaisNovas[10]).toBe(false);
+  });
+
+  it('prévia da lista: aviso do sistema, encaminhada e quem enviou', () => {
+    expect(previaMensagem(msg(1, { tipo: 'SISTEMA', texto: 'Ana criou o grupo' }), 1, false)).toBe('Ana criou o grupo');
+    expect(previaMensagem(msg(1, { remetenteId: 1, texto: 'oi' }), 1, false)).toBe('Você: oi');
+    expect(previaMensagem(msg(1, { texto: 'oi' }), 1, true)).toBe('Bruno: oi');
+    expect(previaMensagem(msg(1, { texto: 'oi' }), 1, false)).toBe('oi');
+    expect(previaMensagem(msg(1, { texto: null, apagada: true }), 1, false)).toBe('Mensagem apagada');
+  });
+
+  it('dono do grupo', () => {
+    const g = conversa(20, { tipo: 'GRUPO', participantes: [
+      { usuarioId: 1, nome: 'Ana', temFoto: false, inativo: false, papel: 'DONO' },
+      { usuarioId: 2, nome: 'Bruno', temFoto: false, inativo: false, papel: 'MEMBRO' },
+    ] });
+    expect(souDono(g, 1)).toBe(true);
+    expect(souDono(g, 2)).toBe(false);
+    expect(souDono({ ...g, setor: 'FISCAL' }, 1)).toBe(false);
   });
 });
