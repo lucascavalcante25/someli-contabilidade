@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { ArrowDown, ArrowLeft, ArrowUp, Info, Loader2, Lock, RotateCw, WifiOff } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useChat } from '@/contexts/ChatContext';
+import { useIsMobile } from '@/hooks/useMediaQuery';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -30,6 +31,7 @@ interface Props {
 
 export default function ChatConversa({ conversaId, onVoltar }: Props) {
   const { user } = useAuth();
+  const isMobile = useIsMobile();
   const {
     estado, usuarios, carregarMensagens, carregarAntigas, carregarNovas, enviar, tentarDeNovo, marcarLida, avisarDigitando,
     reagir, editar, apagar, irParaMensagem, alvo,
@@ -357,7 +359,7 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
 
       <ChatComposer
         desabilitado={outro?.inativo && !ehGrupo}
-        placeholder={outro?.inativo && !ehGrupo ? 'Este usuário está inativo' : 'Mensagem (Enter envia, Shift+Enter quebra linha)'}
+        placeholder={outro?.inativo && !ehGrupo ? 'Este usuário está inativo' : isMobile ? 'Mensagem' : 'Mensagem (Enter envia, Shift+Enter quebra linha)'}
         respondendo={respondendo}
         editando={editando}
         euId={user?.id}

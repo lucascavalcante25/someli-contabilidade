@@ -108,7 +108,7 @@ export default function ChatComposer({
               cancelar();
             }
           }}
-          className="min-h-[40px] min-w-0 flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+          className="min-h-[40px] min-w-0 flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-base ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:text-sm"
         />
         <Button type="submit" size="icon" className="h-10 w-10 shrink-0" disabled={!texto.trim() || desabilitado} aria-label={editando ? 'Salvar edição' : 'Enviar'}>
           {editando ? <Check size={18} /> : <SendHorizontal size={18} />}

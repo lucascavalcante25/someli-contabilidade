@@ -29,7 +29,7 @@ function LayoutComChat() {
   const contentMargin = isMobile ? 0 : collapsed ? 72 : 208;
 
   return (
-    <div className="min-h-screen bg-background overflow-x-hidden">
+    <div className="app-shell min-h-screen bg-background overflow-x-hidden">
       <div className="hidden md:block">
         <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(c => !c)} />
       </div>

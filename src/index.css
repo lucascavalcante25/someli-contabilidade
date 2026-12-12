@@ -146,6 +146,14 @@
     }
   }
 
+  /* iOS 26 pinta a barra de status com o fundo do body (não do html). Nas telas internas o body fica roxo
+     como o cabeçalho, igual à tela de login; o conteúdo continua claro pelo fundo do .app-shell. */
+  @media (max-width: 768px) {
+    body:has(.app-shell) {
+      background-color: hsl(var(--sidebar-background));
+    }
+  }
+
   /* Selects nativos no padrão do sistema (sem caixa quadrada do SO) */
   select {
     appearance: none;
