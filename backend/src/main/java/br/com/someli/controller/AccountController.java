@@ -51,12 +51,9 @@ public class AccountController {
     }
 
     @PostMapping("/foto")
-    public ResponseEntity<UsuarioDTO> uploadFoto(@RequestParam("file") MultipartFile file) {
-        try {
-            return ResponseEntity.ok(usuarioMapper.toDto(accountService.uploadFotoAtual(file)));
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        }
+    public ResponseEntity<UsuarioDTO> uploadFoto(@RequestParam("file") MultipartFile file) throws java.io.IOException {
+        // Foto inválida vira 409 com a mensagem pelo GlobalExceptionHandler (antes virava 500 sem explicação).
+        return ResponseEntity.ok(usuarioMapper.toDto(accountService.uploadFotoAtual(file)));
     }
 
     @GetMapping("/foto")

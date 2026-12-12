@@ -6,6 +6,8 @@ import { apiFetch } from '@/lib/http';
 import { useAuth } from '@/contexts/AuthContext';
 import UserAvatar from '@/components/UserAvatar';
 import HintTooltip from '@/components/shared/HintTooltip';
+import FotoRecorteDialog from '@/components/shared/FotoRecorteDialog';
+import { invalidarFoto } from '@/lib/fotoUsuario';
 import CertificadoEscritorioCard from '@/components/configuracoes/CertificadoEscritorioCard';
 import { Permissoes } from '@/lib/permissions';
 
@@ -127,7 +129,21 @@ export default function Configuracoes() {
     }
   };
 
-  const handleFoto = async (file: File | null) => {
+  const [fotoParaRecortar, setFotoParaRecortar] = useState<File | null>(null);
+
+  const escolherFoto = (file: File | null) => {
+    if (fileRef.current) fileRef.current.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Selecione uma imagem');
+      return;
+    }
+    // O recorte quadrado acontece antes do envio; o servidor confere e redimensiona de novo.
+    setFotoParaRecortar(file);
+  };
+
+  const handleFoto = async (file: Blob | null) => {
+    setFotoParaRecortar(null);
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       toast.error('Selecione uma imagem');
@@ -140,14 +156,18 @@ export default function Configuracoes() {
     setUploading(true);
     try {
       const fd = new FormData();
-      fd.append('file', file);
+      fd.append('file', file, 'foto.jpg');
       const res = await apiFetch(`${apiBaseUrl}/account/foto`, {
         method: 'POST',
         body: fd,
       });
-      if (!res.ok) throw new Error('Falha no upload da foto');
+      if (!res.ok) {
+        const corpo = await res.json().catch(() => null);
+        throw new Error(corpo?.message || 'Falha no upload da foto');
+      }
       const data = await res.json();
       updateUser({ fotoUrl: data.fotoUrl, nome: data.nome });
+      if (user?.id) invalidarFoto(user.id);
       toast.success('Foto atualizada');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Erro ao enviar foto');
@@ -201,9 +221,14 @@ export default function Configuracoes() {
             <input
               ref={fileRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
+              accept="image/jpeg,image/png,image/webp"
               className="hidden"
-              onChange={(e) => void handleFoto(e.target.files?.[0] || null)}
+              onChange={(e) => escolherFoto(e.target.files?.[0] || null)}
+            />
+            <FotoRecorteDialog
+              arquivo={fotoParaRecortar}
+              onCancelar={() => setFotoParaRecortar(null)}
+              onConfirmar={(foto) => void handleFoto(foto)}
             />
           </div>
           <div className="text-center sm:text-left">

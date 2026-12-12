@@ -1,0 +1,67 @@
+package br.com.someli.chat.service;
+
+import br.com.someli.chat.domain.ChatParticipante;
+import br.com.someli.chat.repository.ChatParticipanteRepository;
+import br.com.someli.domain.Perfil;
+import br.com.someli.domain.PermissaoCodigo;
+import br.com.someli.domain.Usuario;
+import br.com.someli.exception.AcessoNegadoException;
+import br.com.someli.repository.UsuarioRepository;
+import br.com.someli.service.AuthorizationService;
+import org.springframework.stereotype.Component;
+
+/**
+ * Autorização do chat, apoiada no AuthorizationService: usuário interno, ativo, com CHAT_USAR,
+ * e participante da conversa para ler, enviar ou marcar leitura.
+ */
+@Component
+public class ChatAcesso {
+
+    private final AuthorizationService authorizationService;
+    private final UsuarioRepository usuarioRepository;
+    private final ChatParticipanteRepository participanteRepository;
+
+    public ChatAcesso(AuthorizationService authorizationService,
+                      UsuarioRepository usuarioRepository,
+                      ChatParticipanteRepository participanteRepository) {
+        this.authorizationService = authorizationService;
+        this.usuarioRepository = usuarioRepository;
+        this.participanteRepository = participanteRepository;
+    }
+
+    /** Usuário da requisição REST. */
+    public Usuario usuarioAtual() {
+        return validar(authorizationService.currentUser());
+    }
+
+    /** Usuário identificado na conexão do WebSocket. */
+    public Usuario usuario(Long usuarioId) {
+        Usuario u = usuarioRepository.findById(usuarioId)
+                .orElseThrow(() -> new AcessoNegadoException("Usuário não autenticado"));
+        return validar(u);
+    }
+
+    public Usuario usuarioPorCpf(String cpf) {
+        Usuario u = usuarioRepository.findByCpf(cpf)
+                .orElseThrow(() -> new AcessoNegadoException("Usuário não autenticado"));
+        return validar(u);
+    }
+
+    public ChatParticipante exigirParticipante(Long conversaId, Long usuarioId) {
+        return participanteRepository.findByConversaIdAndUsuarioIdAndSaiuEmIsNull(conversaId, usuarioId)
+                .orElseThrow(() -> new AcessoNegadoException("Você não participa desta conversa"));
+    }
+
+    private Usuario validar(Usuario u) {
+        if (u == null || !Boolean.TRUE.equals(u.getAtivo())) {
+            throw new AcessoNegadoException("Usuário inativo");
+        }
+        if ("CLIENTE".equalsIgnoreCase(u.getTipoUsuario()) || u.getPerfil() == Perfil.CLIENTE) {
+            throw new AcessoNegadoException("O chat é só para a equipe do escritório");
+        }
+        if (!authorizationService.hasPermission(u, PermissaoCodigo.CHAT_USAR)) {
+            throw new AcessoNegadoException("Sem permissão: " + PermissaoCodigo.CHAT_USAR);
+        }
+        return u;
+    }
+}

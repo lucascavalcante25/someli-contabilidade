@@ -119,9 +119,13 @@ class UsuarioServiceTest {
         when(usuarioRepository.findById(1L)).thenReturn(Optional.of(atual));
         when(usuarioRepository.save(atual)).thenReturn(atual);
 
-        MockMultipartFile file = new MockMultipartFile("file", "a.png", "image/png", new byte[]{1});
+        java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(40, 30, java.awt.image.BufferedImage.TYPE_INT_RGB),
+                "png", png);
+        MockMultipartFile file = new MockMultipartFile("file", "a.png", "image/png", png.toByteArray());
 
-        assertThat(usuarioService.uploadFoto(1L, file).getFotoUrl()).startsWith("usuarios/1/");
+        // A foto é sempre regravada como JPEG com nome gerado no servidor.
+        assertThat(usuarioService.uploadFoto(1L, file).getFotoUrl()).startsWith("usuarios/1/").endsWith(".jpg");
         verify(authorizationService, never()).requirePermission(PermissaoCodigo.USUARIOS_EDITAR);
     }
 

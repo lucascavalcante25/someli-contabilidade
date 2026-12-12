@@ -1,0 +1,252 @@
+/** Estado do chat no navegador: funções puras, testadas sem React. */
+
+export type StatusVisivel = 'DISPONIVEL' | 'OCUPADO' | 'AUSENTE' | 'OFFLINE';
+export type StatusEntrega = 'ENVIADA' | 'ENTREGUE' | 'LIDA';
+
+export interface ChatPresenca {
+  usuarioId: number;
+  status: StatusVisivel;
+  frase: string | null;
+  online: boolean;
+  vistoPorUltimo: string | null;
+}
+
+export interface ChatParticipante {
+  usuarioId: number;
+  nome: string;
+  temFoto: boolean;
+  inativo: boolean;
+  papel: string;
+}
+
+export interface ChatMensagem {
+  id: number;
+  conversaId: number;
+  remetenteId: number;
+  remetenteNome: string;
+  remetenteInativo: boolean;
+  tipo: string;
+  texto: string | null;
+  enviadaEm: string;
+  editadaEm: string | null;
+  apagada: boolean;
+  idEnvio: string | null;
+  /** Só nas minhas mensagens: ✓ ENVIADA, ✓✓ ENTREGUE, ✓✓ azul LIDA. */
+  status: StatusEntrega | null;
+  /** Só no navegador: mensagem ainda não confirmada pelo servidor. */
+  estadoLocal?: 'enviando' | 'falhou';
+}
+
+export interface ChatConversa {
+  id: number;
+  tipo: 'DIRETA' | 'GRUPO';
+  nome: string | null;
+  setor: string | null;
+  temFoto: boolean;
+  participantes: ChatParticipante[];
+  ultimaMensagem: ChatMensagem | null;
+  naoLidas: number;
+  primeiraNaoLidaId: number | null;
+  silenciadoAte: string | null;
+  ultimaMensagemEm: string | null;
+}
+
+export interface Digitando {
+  usuarioId: number;
+  nome: string;
+  ate: number;
+}
+
+export interface ChatEstado {
+  conversas: Record<number, ChatConversa>;
+  ordem: number[];
+  mensagens: Record<number, ChatMensagem[]>;
+  temMais: Record<number, boolean>;
+  presencas: Record<number, ChatPresenca>;
+  digitando: Record<number, Digitando | undefined>;
+}
+
+export const estadoInicial: ChatEstado = {
+  conversas: {},
+  ordem: [],
+  mensagens: {},
+  temMais: {},
+  presencas: {},
+  digitando: {},
+};
+
+export type ChatAcao =
+  | { tipo: 'CONVERSAS'; conversas: ChatConversa[] }
+  | { tipo: 'CONVERSA'; conversa: ChatConversa }
+  | { tipo: 'MENSAGENS'; conversaId: number; mensagens: ChatMensagem[]; modo: 'recentes' | 'antigas' | 'novas'; temMais: boolean }
+  | { tipo: 'ENVIANDO'; mensagem: ChatMensagem }
+  | { tipo: 'FALHOU'; conversaId: number; idEnvio: string }
+  | { tipo: 'MENSAGEM_NOVA'; mensagem: ChatMensagem; euId: number; aberta: boolean }
+  | { tipo: 'RECIBOS'; conversaId: number; itens: { mensagemId: number; status: StatusEntrega }[] }
+  | { tipo: 'LEITURA'; conversaId: number }
+  | { tipo: 'PRESENCA'; presenca: ChatPresenca }
+  | { tipo: 'PRESENCAS'; presencas: ChatPresenca[] }
+  | { tipo: 'DIGITANDO'; conversaId: number; usuarioId: number; nome: string; ate: number }
+  | { tipo: 'PAROU_DIGITAR'; conversaId: number }
+  | { tipo: 'LIMPAR' };
+
+const PESO: Record<StatusEntrega, number> = { ENVIADA: 1, ENTREGUE: 2, LIDA: 3 };
+
+function ordenar(conversas: Record<number, ChatConversa>): number[] {
+  return Object.values(conversas)
+    .sort((a, b) => {
+      const ta = a.ultimaMensagemEm ? Date.parse(a.ultimaMensagemEm) : 0;
+      const tb = b.ultimaMensagemEm ? Date.parse(b.ultimaMensagemEm) : 0;
+      return tb - ta || b.id - a.id;
+    })
+    .map((c) => c.id);
+}
+
+/** Junta mensagens sem duplicar (por id ou pelo idEnvio da otimista) e ordena por id. */
+function mesclar(atuais: ChatMensagem[], novas: ChatMensagem[]): ChatMensagem[] {
+  const lista = [...atuais];
+  for (const nova of novas) {
+    const i = lista.findIndex((m) => m.id === nova.id || (!!nova.idEnvio && m.idEnvio === nova.idEnvio));
+    if (i >= 0) {
+      const antiga = lista[i];
+      const status =
+        antiga.status && nova.status && PESO[antiga.status] > PESO[nova.status] ? antiga.status : nova.status;
+      lista[i] = { ...nova, status, estadoLocal: nova.estadoLocal };
+    } else {
+      lista.push(nova);
+    }
+  }
+  // Otimistas (id negativo) ficam no fim, na ordem em que foram escritas.
+  return lista.sort((a, b) => {
+    if (a.id < 0 && b.id < 0) return b.id - a.id;
+    if (a.id < 0) return 1;
+    if (b.id < 0) return -1;
+    return a.id - b.id;
+  });
+}
+
+export function chatReducer(s: ChatEstado, a: ChatAcao): ChatEstado {
+  switch (a.tipo) {
+    case 'CONVERSAS': {
+      const conversas: Record<number, ChatConversa> = {};
+      for (const c of a.conversas) conversas[c.id] = c;
+      return { ...s, conversas, ordem: ordenar(conversas) };
+    }
+    case 'CONVERSA': {
+      const existente = s.conversas[a.conversa.id];
+      const conversa = existente ? { ...a.conversa, ...pickDefinidos(existente, a.conversa) } : a.conversa;
+      const conversas = { ...s.conversas, [a.conversa.id]: conversa };
+      return { ...s, conversas, ordem: ordenar(conversas) };
+    }
+    case 'MENSAGENS': {
+      const atuais = s.mensagens[a.conversaId] ?? [];
+      const lista = a.modo === 'recentes' && atuais.length === 0 ? mesclar([], a.mensagens) : mesclar(atuais, a.mensagens);
+      const temMais = a.modo === 'novas' ? s.temMais : { ...s.temMais, [a.conversaId]: a.temMais };
+      return { ...s, mensagens: { ...s.mensagens, [a.conversaId]: lista }, temMais };
+    }
+    case 'ENVIANDO': {
+      const atuais = s.mensagens[a.mensagem.conversaId] ?? [];
+      return { ...s, mensagens: { ...s.mensagens, [a.mensagem.conversaId]: mesclar(atuais, [a.mensagem]) } };
+    }
+    case 'FALHOU': {
+      const atuais = s.mensagens[a.conversaId] ?? [];
+      return {
+        ...s,
+        mensagens: {
+          ...s.mensagens,
+          [a.conversaId]: atuais.map((m) => (m.idEnvio === a.idEnvio && m.id < 0 ? { ...m, estadoLocal: 'falhou' } : m)),
+        },
+      };
+    }
+    case 'MENSAGEM_NOVA': {
+      const m = a.mensagem;
+      const atuais = s.mensagens[m.conversaId];
+      const jaTinha = atuais?.some((x) => x.id === m.id) ?? false;
+      const mensagens = atuais ? { ...s.mensagens, [m.conversaId]: mesclar(atuais, [m]) } : s.mensagens;
+      const conversa = s.conversas[m.conversaId];
+      if (!conversa) return { ...s, mensagens };
+      const deOutro = m.remetenteId !== a.euId;
+      const somar = deOutro && !a.aberta && !jaTinha;
+      const atualizada: ChatConversa = {
+        ...conversa,
+        ultimaMensagem: m,
+        ultimaMensagemEm: m.enviadaEm,
+        naoLidas: somar ? conversa.naoLidas + 1 : conversa.naoLidas,
+        primeiraNaoLidaId: somar ? conversa.primeiraNaoLidaId ?? m.id : conversa.primeiraNaoLidaId,
+      };
+      const conversas = { ...s.conversas, [m.conversaId]: atualizada };
+      const digitando = deOutro ? { ...s.digitando, [m.conversaId]: undefined } : s.digitando;
+      return { ...s, mensagens, conversas, ordem: ordenar(conversas), digitando };
+    }
+    case 'RECIBOS': {
+      const status = new Map(a.itens.map((i) => [i.mensagemId, i.status]));
+      const atuais = s.mensagens[a.conversaId];
+      const mensagens = atuais
+        ? {
+            ...s.mensagens,
+            [a.conversaId]: atuais.map((m) => {
+              const novo = status.get(m.id);
+              if (!novo || (m.status && PESO[m.status] >= PESO[novo])) return m;
+              return { ...m, status: novo };
+            }),
+          }
+        : s.mensagens;
+      const conversa = s.conversas[a.conversaId];
+      let conversas = s.conversas;
+      if (conversa?.ultimaMensagem && status.has(conversa.ultimaMensagem.id)) {
+        const u = conversa.ultimaMensagem;
+        const novo = status.get(u.id)!;
+        if (!u.status || PESO[novo] > PESO[u.status]) {
+          conversas = { ...s.conversas, [a.conversaId]: { ...conversa, ultimaMensagem: { ...u, status: novo } } };
+        }
+      }
+      return { ...s, mensagens, conversas };
+    }
+    case 'LEITURA': {
+      const conversa = s.conversas[a.conversaId];
+      if (!conversa) return s;
+      return { ...s, conversas: { ...s.conversas, [a.conversaId]: { ...conversa, naoLidas: 0, primeiraNaoLidaId: null } } };
+    }
+    case 'PRESENCA':
+      return { ...s, presencas: { ...s.presencas, [a.presenca.usuarioId]: a.presenca } };
+    case 'PRESENCAS': {
+      const presencas = { ...s.presencas };
+      for (const p of a.presencas) presencas[p.usuarioId] = p;
+      return { ...s, presencas };
+    }
+    case 'DIGITANDO':
+      return { ...s, digitando: { ...s.digitando, [a.conversaId]: { usuarioId: a.usuarioId, nome: a.nome, ate: a.ate } } };
+    case 'PAROU_DIGITAR':
+      return { ...s, digitando: { ...s.digitando, [a.conversaId]: undefined } };
+    case 'LIMPAR':
+      return estadoInicial;
+    default:
+      return s;
+  }
+}
+
+/** Ao reabrir uma conversa já conhecida, mantém contador e última mensagem que o servidor não mandou. */
+function pickDefinidos(existente: ChatConversa, nova: ChatConversa): Partial<ChatConversa> {
+  return {
+    ultimaMensagem: nova.ultimaMensagem ?? existente.ultimaMensagem,
+    ultimaMensagemEm: nova.ultimaMensagemEm ?? existente.ultimaMensagemEm,
+    naoLidas: nova.ultimaMensagem ? nova.naoLidas : existente.naoLidas,
+    primeiraNaoLidaId: nova.ultimaMensagem ? nova.primeiraNaoLidaId : existente.primeiraNaoLidaId,
+  };
+}
+
+export function totalNaoLidas(s: ChatEstado): number {
+  return Object.values(s.conversas).reduce((t, c) => t + (c.naoLidas || 0), 0);
+}
+
+/** A outra pessoa de uma conversa 1 a 1. */
+export function outroParticipante(c: ChatConversa, euId: number | undefined): ChatParticipante | undefined {
+  return c.participantes.find((p) => p.usuarioId !== euId) ?? c.participantes[0];
+}
+
+export function tituloConversa(c: ChatConversa, euId: number | undefined): string {
+  if (c.tipo === 'GRUPO') return c.nome ?? 'Grupo';
+  const outro = outroParticipante(c, euId);
+  if (!outro) return 'Conversa';
+  return outro.inativo ? `${outro.nome} (inativo)` : outro.nome;
+}

@@ -36,6 +36,10 @@ public class SecurityConfig {
                         // Stub Asaas: gateway externo chama sem JWT (validar token em produção — ver docs/ASAAS_COBRANCA.md)
                         .requestMatchers(HttpMethod.POST, "/webhooks/asaas").permitAll()
                         .requestMatchers("/actuator/**", "/management/**").permitAll()
+                        // Handshake do WebSocket do chat: o navegador não manda cabeçalho Authorization no upgrade.
+                        // A autenticação é feita no frame CONNECT com o JWT (StompAutenticacaoInterceptor), que recusa
+                        // a conexão sem token válido; as origens permitidas são as mesmas do CORS (WebSocketConfig).
+                        .requestMatchers(HttpMethod.GET, "/ws").permitAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

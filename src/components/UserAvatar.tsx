@@ -3,6 +3,7 @@ import { API_BASE_URL } from '@/lib/api';
 import { apiFetch } from '@/lib/http';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
+import { corDoUsuario, iniciais } from '@/lib/chat';
 
 interface UserAvatarProps {
   userId?: number;
@@ -18,7 +19,8 @@ export default function UserAvatar({ userId, fotoUrl, nome, avatarVersion, class
   const urlRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!userId) {
+    // Sem foto cadastrada não há o que buscar (evita 404 no console a cada tela).
+    if (!userId || !fotoUrl) {
       if (urlRef.current) {
         URL.revokeObjectURL(urlRef.current);
         urlRef.current = null;
@@ -58,8 +60,9 @@ export default function UserAvatar({ userId, fotoUrl, nome, avatarVersion, class
       )}
     >
       {imgSrc && <AvatarImage src={imgSrc} alt={nome} className="object-cover" />}
-      <AvatarFallback className="bg-primary text-primary-foreground text-xs font-semibold">
-        {nome?.charAt(0) || 'U'}
+      {/* Sem foto: iniciais com cor fixa por usuário (a mesma do chat). */}
+      <AvatarFallback className="text-white text-xs font-semibold" style={{ backgroundColor: corDoUsuario(userId) }}>
+        {iniciais(nome)}
       </AvatarFallback>
     </Avatar>
   );

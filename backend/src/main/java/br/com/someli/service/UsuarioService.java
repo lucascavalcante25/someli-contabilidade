@@ -147,23 +147,15 @@ public class UsuarioService {
             authorizationService.requirePermission(PermissaoCodigo.USUARIOS_EDITAR);
         }
         Usuario usuario = buscarPorId(id);
-        String nomeOriginal = file.getOriginalFilename() != null ? file.getOriginalFilename() : "foto";
-        String extensao = ".jpg";
-        int lastDot = nomeOriginal.lastIndexOf('.');
-        if (lastDot > 0) {
-            extensao = nomeOriginal.substring(lastDot).toLowerCase();
-            if (!List.of(".jpg", ".jpeg", ".png", ".gif", ".webp").contains(extensao)) {
-                extensao = ".jpg";
-            }
+        if (file.getSize() > FotoPerfil.TAMANHO_MAXIMO) {
+            throw new RegraNegocioException("A foto tem no máximo 5 MB");
         }
-        String nomeUnico = "foto" + UUID.randomUUID().toString().replace("-", "").substring(0, 8) + extensao;
+        // Confere o conteúdo (não a extensão), recorta em quadrado e grava JPEG com nome gerado no servidor.
+        byte[] foto = FotoPerfil.processar(file.getBytes());
+        String nomeUnico = "foto" + UUID.randomUUID().toString().replace("-", "").substring(0, 8) + ".jpg";
         Path usuarioDir = basePath.resolve("usuarios").resolve(id.toString());
         Files.createDirectories(usuarioDir);
-        Path targetPath = usuarioDir.resolve(nomeUnico);
-
-        try (InputStream is = file.getInputStream()) {
-            Files.copy(is, targetPath, StandardCopyOption.REPLACE_EXISTING);
-        }
+        Files.write(usuarioDir.resolve(nomeUnico), foto);
 
         String urlRelativa = "usuarios/" + id + "/" + nomeUnico;
         usuario.setFotoUrl(urlRelativa);

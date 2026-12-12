@@ -7,14 +7,24 @@ import Toolbar from './Toolbar';
 import NotificationsLoginModal from '@/components/NotificationsLoginModal';
 import { useIsMobile } from '@/hooks/useMediaQuery';
 import { motion } from 'framer-motion';
+import { ChatProvider } from '@/contexts/ChatContext';
+import ChatPainel, { useMargemDoChat } from '@/components/chat/ChatPainel';
 
 export default function AppLayout() {
   const { isAuthenticated } = useAuth();
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  return (
+    <ChatProvider>
+      <LayoutComChat />
+    </ChatProvider>
+  );
+}
+
+function LayoutComChat() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const isMobile = useIsMobile();
-
-  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  const margemChat = useMargemDoChat();
 
   const contentMargin = isMobile ? 0 : collapsed ? 72 : 208;
 
@@ -29,7 +39,8 @@ export default function AppLayout() {
       <motion.div
         animate={{
           marginLeft: contentMargin,
-          width: `calc(100% - ${contentMargin}px)`,
+          marginRight: margemChat,
+          width: `calc(100% - ${contentMargin + margemChat}px)`,
         }}
         transition={{ duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }}
         className="flex flex-col min-h-screen min-w-0 overflow-x-hidden"
@@ -39,6 +50,7 @@ export default function AppLayout() {
           <Outlet />
         </main>
       </motion.div>
+      <ChatPainel />
       <NotificationsLoginModal />
     </div>
   );
