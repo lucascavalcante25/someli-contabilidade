@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowDown, ArrowLeft, ArrowUp, Info, Loader2, Lock, RotateCw, WifiOff } from 'lucide-react';
+import { ArrowDown, ArrowUp, Loader2, Lock, RotateCw, Upload, WifiOff } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useChat } from '@/contexts/ChatContext';
 import { useIsMobile } from '@/hooks/useMediaQuery';
@@ -16,13 +17,19 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { agruparPorData, classificarErroChat, podeEditar, textoPresenca, type ErroChat } from '@/lib/chat';
-import { outroParticipante, tituloConversa, type ChatMensagem } from '@/lib/chatEstado';
+import { agruparPorData, classificarErroChat, podeEditar, previaLinkComCache, textoPresenca, type ErroChat } from '@/lib/chat';
+import { outroParticipante, tituloConversa, type ChatClienteRef, type ChatMensagem } from '@/lib/chatEstado';
 import ChatAvatar from './ChatAvatar';
 import ChatMensagemBolha, { type AcoesMensagem } from './ChatMensagemBolha';
 import ChatComposer from './ChatComposer';
+import ChatAnexosPrevia from './ChatAnexosPrevia';
+import ChatGaleria from './ChatGaleria';
+import ChatVisualizador from './ChatVisualizador';
+import { baixarAnexo, type ChatAnexo } from '@/lib/chatAnexos';
 import ChatEncaminharDialog from './ChatEncaminharDialog';
 import ChatGrupoInfo from './ChatGrupoInfo';
+import ChatConversaCabecalho from './ChatConversaCabecalho';
+import ChatMensagemFixadaBarra from './ChatMensagemFixadaBarra';
 
 interface Props {
   conversaId: number;
@@ -32,9 +39,11 @@ interface Props {
 export default function ChatConversa({ conversaId, onVoltar }: Props) {
   const { user } = useAuth();
   const isMobile = useIsMobile();
+  const navigate = useNavigate();
   const {
     estado, usuarios, carregarMensagens, carregarAntigas, carregarNovas, enviar, tentarDeNovo, marcarLida, avisarDigitando,
-    reagir, editar, apagar, irParaMensagem, alvo,
+    reagir, editar, apagar, irParaMensagem, alvo, enviarAnexo, progresso, setPainelAberto, preferencias, fixarMensagem,
+    favoritas, favoritar,
   } = useChat();
   const conversa = estado.conversas[conversaId];
   const mensagens = useMemo(() => estado.mensagens[conversaId] ?? [], [estado.mensagens, conversaId]);
@@ -52,6 +61,10 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
   const [destacada, setDestacada] = useState<number | null>(null);
   const [carregandoNovas, setCarregandoNovas] = useState(false);
   const [longeDoFim, setLongeDoFim] = useState(false);
+  const [previa, setPrevia] = useState<File[]>([]);
+  const [galeriaAberta, setGaleriaAberta] = useState(false);
+  const [visto, setVisto] = useState<{ anexo: ChatAnexo | null; fotos: ChatAnexo[] }>({ anexo: null, fotos: [] });
+  const [arrastando, setArrastando] = useState(false);
   /** Primeira não lida no momento em que a conversa foi aberta (o contador zera logo depois). */
   const [primeiraNaoLida, setPrimeiraNaoLida] = useState<number | null>(conversa?.primeiraNaoLidaId ?? null);
   const [naoLidaVisivel, setNaoLidaVisivel] = useState(false);
@@ -198,11 +211,17 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
     toast.error(err.tipo === 'rede' ? 'Sem conexão: a mensagem não foi enviada. Toque nela para tentar de novo.' : err.mensagem);
   };
 
-  const mandar = (texto: string) => {
+  const mandar = (texto: string, cliente: ChatClienteRef | null, mencoes: number[]) => {
     grudadoNoFimRef.current = true;
     const resposta = respondendo;
     setRespondendo(null);
-    enviar(conversaId, texto, resposta).catch(avisarErroEnvio);
+    enviar(conversaId, texto, resposta, cliente, mencoes).catch(avisarErroEnvio);
+  };
+
+  const fixar = (mensagemId: number | null) => {
+    fixarMensagem(conversaId, mensagemId)
+      .then(() => toast.success(mensagemId ? 'Mensagem fixada no topo' : 'Mensagem desafixada'))
+      .catch((e) => toast.error(classificarErroChat(e).mensagem));
   };
 
   const salvarEdicao = (texto: string) => {
@@ -211,16 +230,42 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
     if (m) editar(m, texto).catch((e) => toast.error(classificarErroChat(e).mensagem));
   };
 
+  /** Um arquivo por mensagem, na ordem escolhida; a legenda e a resposta vão no primeiro. */
+  const mandarArquivos = async (arquivos: File[], legenda: string) => {
+    setPrevia([]);
+    grudadoNoFimRef.current = true;
+    const resposta = respondendo;
+    setRespondendo(null);
+    for (let i = 0; i < arquivos.length; i++) {
+      await enviarAnexo(conversaId, arquivos[i], i === 0 ? { legenda, respondendo: resposta } : {}).catch(avisarErroEnvio);
+    }
+  };
+
+  const mandarAudio = (arquivo: File, duracaoSegundos: number) => {
+    grudadoNoFimRef.current = true;
+    const resposta = respondendo;
+    setRespondendo(null);
+    enviarAnexo(conversaId, arquivo, { duracaoSegundos, respondendo: resposta }).catch(avisarErroEnvio);
+  };
+
+  const fotosDaConversa = useMemo(
+    () => mensagens.filter((m) => m.id > 0 && !m.apagada && m.anexo?.categoria === 'IMAGEM').map((m) => m.anexo as ChatAnexo),
+    [mensagens],
+  );
+
   const repetir = (m: ChatMensagem) => {
     tentarDeNovo(m).catch(avisarErroEnvio);
   };
 
   const erroAcao = (e: unknown) => toast.error(classificarErroChat(e).mensagem);
 
+  const acoesNome = (id: number) =>
+    conversa?.participantes.find((p) => p.usuarioId === id)?.nome ?? usuarios.find((u) => u.id === id)?.nome ?? 'Alguém';
+
   const acoes: AcoesMensagem = {
     euId: user?.id,
     podeEditar: (m) => podeEditar(m, user?.id),
-    nomeDe: (id) => usuarios.find((u) => u.id === id)?.nome ?? conversa?.participantes.find((p) => p.usuarioId === id)?.nome ?? 'Alguém',
+    nomeDe: acoesNome,
     onResponder: (m) => {
       setEditando(null);
       setRespondendo(m);
@@ -237,6 +282,24 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
       navigator.clipboard?.writeText(m.texto).then(() => toast.success('Texto copiado'), () => toast.error('Não foi possível copiar'));
     },
     onIrPara: (id) => void irParaMensagem(conversaId, id).catch(erroAcao),
+    onAbrirAnexo: (m) => m.anexo && setVisto({ anexo: m.anexo, fotos: fotosDaConversa }),
+    onAbrirCliente: (id) => {
+      navigate(`/clientes/${id}`);
+      // No celular o chat cobre a tela: fecha para mostrar a ficha.
+      if (isMobile) setPainelAberto(false);
+    },
+    onBaixar: (m) => {
+      if (m.anexo) baixarAnexo(m.anexo).catch(erroAcao);
+    },
+    ehFavorita: (m) => favoritas.has(m.id),
+    onFavoritar: (m) => {
+      const era = favoritas.has(m.id);
+      favoritar(m).then(() => toast.success(era ? 'Tirada das favoritas' : 'Adicionada às favoritas')).catch(erroAcao);
+    },
+    fixadaId: conversa?.mensagemFixada?.id ?? null,
+    onFixar: (m, sim) => fixar(sim ? m.id : null),
+    nomesMencionados: (m) => (m.mencoes ?? []).map((id) => ({ id, nome: acoesNome(id) })),
+    buscarPrevia: previaLinkComCache,
   };
 
   const grupos = useMemo(() => agruparPorData(mensagens), [mensagens]);
@@ -252,38 +315,45 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
   const mostrarBotaoNaoLida = primeiraNaoLida !== null && !naoLidaVisivel;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-b px-2 py-2">
-        <Button variant="ghost" size="icon" onClick={onVoltar} aria-label="Voltar para as conversas" className="h-9 w-9 shrink-0">
-          <ArrowLeft size={18} />
-        </Button>
-        {conversa && (
-          <>
-            <ChatAvatar
-              usuarioId={ehGrupo ? conversa.id : outro?.usuarioId}
-              nome={tituloConversa(conversa, user?.id)}
-              temFoto={ehGrupo ? false : outro?.temFoto}
-              status={ehGrupo || outro?.inativo ? undefined : presenca?.status}
-              tamanho="sm"
-            />
-            <button
-              type="button"
-              disabled={!ehGrupo}
-              onClick={() => setInfoAberta(true)}
-              className="min-w-0 flex-1 text-left disabled:cursor-default"
-              aria-label={ehGrupo ? 'Ver participantes do grupo' : undefined}
-            >
-              <p className="truncate text-sm font-semibold">{tituloConversa(conversa, user?.id)}</p>
-              <p className={`truncate text-xs ${digitando ? 'text-primary' : 'text-muted-foreground'}`}>{linhaStatus}</p>
-            </button>
-            {ehGrupo && (
-              <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => setInfoAberta(true)} aria-label="Informações do grupo">
-                <Info size={18} />
-              </Button>
-            )}
-          </>
-        )}
-      </header>
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files') || (outro?.inativo && !ehGrupo)) return;
+        e.preventDefault();
+        setArrastando(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setArrastando(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        setArrastando(false);
+        setPrevia(Array.from(e.dataTransfer.files));
+      }}
+    >
+      {arrastando && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 border-2 border-dashed border-primary bg-background/90 text-sm font-medium text-primary">
+          <Upload size={28} /> Solte os arquivos para enviar
+        </div>
+      )}
+      <ChatConversaCabecalho
+        conversa={conversa}
+        euId={user?.id}
+        outro={outro}
+        status={presenca?.status}
+        linhaStatus={linhaStatus}
+        digitando={!!digitando}
+        onVoltar={onVoltar}
+        onInfo={() => setInfoAberta(true)}
+        onGaleria={() => setGaleriaAberta(true)}
+        onPreferencias={preferencias}
+      />
+      {conversa?.mensagemFixada && (
+        <ChatMensagemFixadaBarra fixada={conversa.mensagemFixada} euId={user?.id}
+          onIr={() => void irParaMensagem(conversaId, conversa.mensagemFixada!.id).catch(erroAcao)}
+          onDesafixar={() => fixar(null)} />
+      )}
 
       <div className="relative min-h-0 flex-1">
         <div ref={listaRef} onScroll={() => void aoRolar()} className="h-full space-y-1 overflow-y-auto overflow-x-hidden px-3 py-2">
@@ -334,6 +404,7 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
                         onTentarDeNovo={repetir}
                         acoes={acoes}
                         destacada={destacada === m.id}
+                        progresso={m.idEnvio ? progresso[m.idEnvio] : undefined}
                       />
                     </div>
                   ))}
@@ -368,9 +439,18 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
           setEditando(null);
         }}
         onEnviar={mandar}
+        participantes={ehGrupo ? conversa?.participantes : undefined}
         onSalvarEdicao={salvarEdicao}
         onDigitando={() => avisarDigitando(conversaId)}
+        onAnexar={setPrevia}
+        onEnviarAudio={mandarAudio}
+        onErro={(msg) => toast.error(msg)}
       />
+
+      <ChatAnexosPrevia arquivos={previa} onFechar={() => setPrevia([])} onEnviar={(validos, legenda) => void mandarArquivos(validos, legenda)} />
+      <ChatGaleria conversaId={conversaId} aberto={galeriaAberta} onFechar={() => setGaleriaAberta(false)}
+        onAbrir={(a, fotos) => setVisto({ anexo: a, fotos })} />
+      <ChatVisualizador anexo={visto.anexo} fotos={visto.fotos} onTrocar={(a) => setVisto((v) => ({ ...v, anexo: a }))} />
 
       <ChatEncaminharDialog mensagem={encaminhando} onFechar={() => setEncaminhando(null)} />
       {conversa && ehGrupo && <ChatGrupoInfo conversa={conversa} aberto={infoAberta} onFechar={() => setInfoAberta(false)} />}
@@ -378,7 +458,7 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Apagar a mensagem para todos?</AlertDialogTitle>
-            <AlertDialogDescription>O texto some para todos da conversa e não pode ser recuperado. Fica só o aviso "Mensagem apagada".</AlertDialogDescription>
+            <AlertDialogDescription>O texto e o arquivo somem para todos da conversa e não podem ser recuperados. Fica só o aviso "Mensagem apagada".</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>

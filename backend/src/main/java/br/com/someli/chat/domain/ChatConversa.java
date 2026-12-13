@@ -39,6 +39,10 @@ public class ChatConversa {
     @Column(name = "criado_por_id")
     private Long criadoPorId;
 
+    /** Mensagem fixada no topo da conversa (vale para todos os participantes). */
+    @Column(name = "mensagem_fixada_id")
+    private Long mensagemFixadaId;
+
     @Column(name = "criado_em", nullable = false)
     private Instant criadoEm;
 
@@ -70,6 +74,8 @@ public class ChatConversa {
     public String getChaveDireta() { return chaveDireta; }
     public void setChaveDireta(String chaveDireta) { this.chaveDireta = chaveDireta; }
     public Long getCriadoPorId() { return criadoPorId; }
+    public Long getMensagemFixadaId() { return mensagemFixadaId; }
+    public void setMensagemFixadaId(Long mensagemFixadaId) { this.mensagemFixadaId = mensagemFixadaId; }
     public void setCriadoPorId(Long criadoPorId) { this.criadoPorId = criadoPorId; }
     public Instant getCriadoEm() { return criadoEm; }
     public void setCriadoEm(Instant criadoEm) { this.criadoEm = criadoEm; }

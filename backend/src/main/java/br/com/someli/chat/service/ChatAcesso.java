@@ -6,6 +6,8 @@ import br.com.someli.domain.Perfil;
 import br.com.someli.domain.PermissaoCodigo;
 import br.com.someli.domain.Usuario;
 import br.com.someli.exception.AcessoNegadoException;
+import br.com.someli.exception.RegraNegocioException;
+import br.com.someli.repository.ClienteRepository;
 import br.com.someli.repository.UsuarioRepository;
 import br.com.someli.service.AuthorizationService;
 import org.springframework.stereotype.Component;
@@ -20,13 +22,27 @@ public class ChatAcesso {
     private final AuthorizationService authorizationService;
     private final UsuarioRepository usuarioRepository;
     private final ChatParticipanteRepository participanteRepository;
+    private final ClienteRepository clienteRepository;
 
     public ChatAcesso(AuthorizationService authorizationService,
                       UsuarioRepository usuarioRepository,
-                      ChatParticipanteRepository participanteRepository) {
+                      ChatParticipanteRepository participanteRepository,
+                      ClienteRepository clienteRepository) {
         this.authorizationService = authorizationService;
         this.usuarioRepository = usuarioRepository;
         this.participanteRepository = participanteRepository;
+        this.clienteRepository = clienteRepository;
+    }
+
+    /**
+     * Citar um cliente (ou ver as conversas dele) exige alçada sobre ele. A alçada vem antes da existência,
+     * para quem não atende o cliente não descobrir quais ids existem.
+     */
+    public void exigirCliente(Long clienteId) {
+        authorizationService.requireCompanyAccess(clienteId);
+        if (!clienteRepository.existsById(clienteId)) {
+            throw new RegraNegocioException("Cliente não encontrado");
+        }
     }
 
     /** Usuário da requisição REST. */

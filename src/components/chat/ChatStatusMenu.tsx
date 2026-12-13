@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useChat } from '@/contexts/ChatContext';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { classificarErroChat, ROTULO_STATUS, type StatusEscolhido } from '@/lib/chat';
@@ -118,7 +119,33 @@ export default function ChatStatusMenu() {
             onCheckedChange={(v) => void salvar({ somAtivo: v })}
           />
         </div>
+        <ChatPermissaoAvisos />
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** Notificação do navegador quando a aba está em segundo plano. O pedido precisa sair de um clique. */
+function ChatPermissaoAvisos() {
+  const { permissaoAvisos, pedirPermissaoAvisos } = useChat();
+  if (permissaoAvisos === 'indisponivel') return null;
+  return (
+    <div className="flex items-center justify-between gap-2 text-xs">
+      <span className="leading-snug">
+        Notificações na área de trabalho
+        <span className="block text-muted-foreground">
+          {permissaoAvisos === 'granted'
+            ? 'Ativadas. Avisam quando o Someli está em outra aba.'
+            : permissaoAvisos === 'denied'
+              ? 'Bloqueadas no navegador. Libere no cadeado ao lado do endereço.'
+              : 'Avisam quando o Someli está em outra aba.'}
+        </span>
+      </span>
+      {permissaoAvisos === 'default' && (
+        <Button type="button" size="sm" variant="outline" className="h-7 shrink-0" onClick={() => void pedirPermissaoAvisos()}>
+          Ativar
+        </Button>
+      )}
+    </div>
   );
 }

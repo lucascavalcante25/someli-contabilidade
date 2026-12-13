@@ -311,11 +311,16 @@ public class ChatService {
                 throw new RegraNegocioException("A mensagem respondida não é desta conversa");
             }
         }
+        if (req.clienteId() != null) {
+            acesso.exigirCliente(req.clienteId());
+        }
         rateLimiter.consumir(eu.getId());
 
         ChatMensagem m = new ChatMensagem();
         m.setConversaId(conversaId);
         m.setRemetenteId(eu.getId());
+        m.setClienteId(req.clienteId());
+        m.setMencaoIds(mencionaveis(conversaId, eu.getId(), req.mencoes()));
         m.setTipo(ChatMensagem.TEXTO);
         m.setTexto(texto);
         m.setIdEnvio(idEnvio);
@@ -327,6 +332,37 @@ public class ChatService {
         }
         // A prévia da resposta vem montada para quem enviou.
         return montador.mensagem(eu.getId(), m).comStatus(enviada.status());
+    }
+
+    /** Menções válidas: só quem participa da conversa, sem repetir e sem a própria pessoa. */
+    private List<Long> mencionaveis(Long conversaId, Long euId, List<Long> pedidas) {
+        if (pedidas == null || pedidas.isEmpty()) {
+            return List.of();
+        }
+        java.util.Set<Long> participantes = participanteRepository.findByConversaIdAndSaiuEmIsNull(conversaId).stream()
+                .map(ChatParticipante::getUsuarioId)
+                .collect(java.util.stream.Collectors.toSet());
+        return pedidas.stream().filter(java.util.Objects::nonNull).distinct()
+                .filter(id -> !id.equals(euId) && participantes.contains(id))
+                .toList();
+    }
+
+    /**
+     * "Conversas" da ficha do cliente: o que foi falado dele nas conversas de que a pessoa participa.
+     * Exige alçada sobre o cliente; conversa alheia nunca aparece, mesmo com alçada.
+     */
+    @Transactional(readOnly = true)
+    public List<ChatMensagemDTO> mensagensDoCliente(Long clienteId) {
+        Usuario eu = acesso.usuarioAtual();
+        acesso.exigirCliente(clienteId);
+        List<Long> conversas = participanteRepository.findByUsuarioIdAndSaiuEmIsNull(eu.getId()).stream()
+                .map(ChatParticipante::getConversaId)
+                .toList();
+        if (conversas.isEmpty()) {
+            return List.of();
+        }
+        List<ChatMensagem> lista = mensagemRepository.doCliente(clienteId, conversas, PageRequest.of(0, LIMITE_BUSCA));
+        return montador.mensagens(eu.getId(), lista);
     }
 
     @Transactional

@@ -7,12 +7,14 @@ Chat entre os usuários internos do escritório (o portal do cliente não tem ac
 | Fase | O que entrega | Situação |
 |------|---------------|----------|
 | 1 | Tempo real, presença, status, foto, conversa 1 a 1, ✓/✓✓/azul, digitando, histórico | No ar |
-| 2 | Emojis, reações, responder, editar, apagar, encaminhar, busca, grupos livres e por setor | Pronta, falta subir |
-| 3 | Anexos (imagens, PDF, arquivos) | A fazer |
-| 4 | Cartão de cliente, citação com #, Conversas na ficha, documento da aba Docs | A fazer |
-| 5 | Som, título da aba, notificação do navegador, silenciar | A fazer |
+| 2 | Emojis, reações, responder, editar, apagar, encaminhar, busca, grupos livres e por setor | No ar |
+| 3 | Anexos (fotos, vídeos, PDF, arquivos), áudio gravado, câmera, galeria, visualizador, tempo de guarda | Pronta, falta subir |
+| 4 | Cartão de cliente, citação com #, Conversas na ficha, documento da aba Docs | Pronta, falta subir |
+| 5 | Som, título da aba, notificação do navegador, silenciar, menções com @, fixar/arquivar conversa, fixar e favoritar mensagem, prévia de link | Pronta, falta subir |
 
-Próximo passo anotado (fora do escopo): push com o app fechado.
+Migrations: V43 (fase 1), V44 (fase 3) e V45 (fase 5). A fase 4 usa colunas que a V43 já criou.
+
+Fora do escopo: ligação de voz e vídeo, status (stories), localização, contatos e mensagens temporárias. Próximo passo anotado: push com o app fechado.
 
 ## Como funciona
 
@@ -22,6 +24,8 @@ Próximo passo anotado (fora do escopo): push com o app fechado.
 - **Envio:** sempre por REST (`POST /chat/conversas/{id}/mensagens`), com `idEnvio` gerado no navegador: reenviar após falha de rede não duplica a mensagem.
 
 ## Nginx (obrigatório em produção)
+
+Desde a fase 3 nada mudou no nginx: os anexos (até 25 MB) cabem no `client_max_body_size 55m` e a prévia de link é uma chamada de saída da API.
 
 Sem esta rota o tempo real não funciona: ninguém aparece online e o chat mostra "Sem conexão em tempo real". O deploy automático **não** aplica o nginx; o arquivo `deploy/contabo/nginx/someli-api.conf` só é copiado pelo `setup-vps.sh`. No servidor, a rota precisa existir também no bloco HTTPS criado pelo certbot:
 
@@ -64,12 +68,35 @@ Conferir: `curl -i --http1.1 -H "Connection: Upgrade" -H "Upgrade: websocket" -H
   | Todos os quatro | ADMIN, SOCIO, GERENTE |
 
   Desligar: `app.chat.setores.ativo=false`.
+- **Anexos:** clipe, câmera (no celular), colar imagem (Ctrl+V) ou arrastar para a conversa. Antes de enviar aparece a prévia, com legenda opcional; cada arquivo vai como uma mensagem. Tipos aceitos: imagens (JPG, PNG, GIF, WEBP; o iPhone converte a foto da câmera para JPG), áudio, vídeo MP4/MOV, PDF, planilhas, documentos, apresentações, XML, CSV, TXT, OFX e ZIP. O servidor confere a extensão **e** o conteúdo (assinatura do arquivo); o que não bate é recusado. Limite: `app.chat.anexos.tamanho-maximo-mb` (padrão 25; o nginx aceita até 55). O nome guardado em disco é gerado pelo servidor (`{upload}/chat/{conversa}/{uuid}.ext`); o nome original só aparece limpo no download. Fotos ganham miniatura de 480 px.
+- **Download:** só quem participa da conversa, sempre com o token (o navegador baixa e mostra do próprio blob). Respostas com `nosniff` e `Content-Security-Policy: sandbox`, para um arquivo nunca rodar como página.
+- **Áudio:** botão do microfone com o campo vazio. Grava até 5 min, mostra o tempo, deixa descartar ou ouvir antes de enviar. Tocador com 1x, 1,5x e 2x. O microfone exige HTTPS (ou localhost); se a permissão for negada, a tela explica como liberar.
+- **Apagar ou encaminhar anexo:** apagar remove o arquivo do disco depois de gravar no banco. Encaminhar faz uma cópia própria do arquivo na conversa de destino.
+- **Galeria:** botão "Mídia e arquivos" no topo da conversa, com abas Mídia, Áudios e Arquivos (até 300 itens).
+- **Cliente com # (fase 4):** ao digitar `#` aparecem os clientes da alçada de quem escreve. A mensagem leva um cartão só com o nome do cliente, que abre a ficha. Citar, ver as "Conversas" da ficha e enviar um documento da aba Docs exigem alçada sobre o cliente (`requireCompanyAccess`). Quem recebe vê o cartão mesmo sem alçada, mas a ficha só abre com ela. Encaminhar mantém o cliente. Cliente excluído do cadastro: o cartão some.
+- **Conversas na ficha (fase 4):** no Resumo do cliente, as últimas 50 mensagens que citam o cliente, só das conversas de que a pessoa participa.
+- **Documento da aba Docs (fase 4):** "Enviar no chat" copia o arquivo para a conversa escolhida, com o cliente ligado. Valem o limite de tamanho e a checagem de tipo dos anexos.
+- **Avisos (fase 5):** contador de não lidas no título da aba ("(3) SOMELI Contabilidade"), som curto gerado no navegador e notificação do navegador quando o Someli está em outra aba. A permissão de notificação é pedida no menu de status (precisa de um clique). Ocupado e "Som de nova mensagem" desligado só tiram o som. No Android Chrome a notificação de página não aparece sem service worker; ficam o contador e o som.
+- **Silenciar (fase 5):** por 8 horas, 1 semana ou sempre; vale só para quem silenciou. Conversa silenciada não toca nem notifica, a não ser que mencionem a pessoa. O contador da conversa fica cinza.
+- **Menções com @ (fase 5):** em grupo, `@` sugere os participantes ativos. Só ficam as menções de quem participa da conversa (o servidor descarta o resto e a própria pessoa). O nome aparece destacado; quem foi mencionado vê um @ na lista.
+- **Fixar e arquivar conversa (fase 5):** cada pessoa fixa até 3 conversas no topo da própria lista. Arquivar tira a conversa da lista principal e a põe em "Arquivadas"; ela continua recebendo mensagens e aparece na busca.
+- **Mensagem fixada (fase 5):** uma por conversa, para todos os participantes. Qualquer participante fixa ou desafixa. Mensagem apagada sai do topo.
+- **Favoritas (fase 5):** estrela em qualquer mensagem; só quem marcou vê. Lista em "Favoritas", com até 200 mensagens das conversas de que a pessoa ainda participa.
+- **Prévia de link (fase 5):** o servidor busca título, descrição e nome do site do primeiro link da mensagem; o navegador não fala com o site e nenhuma imagem de terceiros é carregada. Contra SSRF: só http/https nas portas 80 e 443, sem usuário na URL, todo endereço resolvido precisa ser público (rede interna, loopback, link-local, CGNAT e metadados de nuvem são recusados), cada redirecionamento é conferido de novo (até 3), lê no máximo 256 KB em até 4 s. Limite de `app.chat.previas-por-minuto` (padrão 20) por pessoa e cache de 500 links. Risco que sobra: um DNS que troca de endereço entre a checagem e a conexão (DNS rebinding); o impacto fica limitado a ler o título de uma página.
 - **Usuário desativado:** as mensagens ficam e o nome aparece com "(inativo)".
 - **Logs:** nunca registram texto de mensagem, termo de busca, CPF/CNPJ ou nome de arquivo. A conexão recusada registra só o tipo do erro.
 
 ## Tempo de guarda
 
-Ainda não há limpeza automática: as mensagens ficam guardadas por tempo indeterminado. A limpeza configurável entra junto com os anexos (fase 3), que são o que mais ocupa espaço; o índice `idx_chat_mensagem_enviada` já existe para ela.
+Limpeza automática todo dia às 3h30 (`app.chat.retencao.cron`, horário de Brasília), desligada por padrão (0 = guardar para sempre):
+
+| Variável | O quê |
+|----------|-------|
+| `CHAT_RETENCAO_ANEXOS_DIAS` | Apaga os arquivos mais antigos que N dias. A mensagem fica, com o aviso "Arquivo não disponível". |
+| `CHAT_RETENCAO_MENSAGENS_DIAS` | Apaga as mensagens (e os anexos delas) mais antigas que N dias. |
+| `CHAT_ANEXO_MAX_MB` | Tamanho máximo de cada arquivo (padrão 25). |
+
+O log da limpeza registra só quantidades.
 
 ## Endpoints
 
@@ -80,8 +107,18 @@ Ainda não há limpeza automática: as mensagens ficam guardadas por tempo indet
 | GET | `/chat/conversas` | Minhas conversas |
 | POST | `/chat/conversas/diretas` | Abrir conversa 1 a 1 |
 | GET | `/chat/conversas/{id}/mensagens` | Histórico (`antesDe`, `depoisDe`, `limite`, `aoRedorDe`) |
-| POST | `/chat/conversas/{id}/mensagens` | Enviar (`texto`, `idEnvio`, `respostaAId`) |
+| POST | `/chat/conversas/{id}/mensagens` | Enviar (`texto`, `idEnvio`, `respostaAId`, `clienteId`, `mencoes`) |
+| PUT | `/chat/conversas/{id}/preferencias` | Silenciar (`OITO_HORAS`, `UMA_SEMANA`, `SEMPRE`, `NAO`), fixar e arquivar, só para mim |
+| PUT | `/chat/conversas/{id}/mensagem-fixada` | Fixar mensagem no topo (`mensagemId`; nulo desafixa) |
+| POST | `/chat/conversas/{id}/documentos` | Enviar documento da aba Docs (`documentoId`, `idEnvio`, `legenda`) |
+| GET | `/chat/clientes/{clienteId}/mensagens` | "Conversas" da ficha do cliente |
+| POST | `/chat/mensagens/{id}/favorita` | Marcar ou desmarcar como favorita |
+| GET | `/chat/favoritas` | Minhas favoritas (`/chat/favoritas/ids` só os ids) |
+| GET | `/chat/previa-link?url=` | Prévia do link (204 quando não há) |
 | POST | `/chat/conversas/{id}/leitura` | Marcar como lida |
+| POST | `/chat/conversas/{id}/anexos` | Enviar arquivo (multipart: `arquivo`, `idEnvio`, `legenda`, `respostaAId`, `duracaoSegundos`) |
+| GET | `/chat/conversas/{id}/anexos` | Galeria da conversa |
+| GET | `/chat/anexos/{id}` | Baixar (`miniatura=true` para a miniatura) |
 | POST | `/chat/mensagens/entregues` | Confirmar entrega |
 | POST | `/chat/mensagens/{id}/reacoes` | Reagir |
 | PUT | `/chat/mensagens/{id}` | Editar |
@@ -94,4 +131,4 @@ Ainda não há limpeza automática: as mensagens ficam guardadas por tempo indet
 | DELETE | `/chat/grupos/{id}/participantes/{usuarioId}` | Remover |
 | POST | `/chat/grupos/{id}/sair` | Sair |
 
-Eventos na fila do usuário: `MENSAGEM_NOVA`, `MENSAGEM_ATUALIZADA`, `RECIBOS`, `LEITURA`, `DIGITANDO`, `PRESENCA`, `CONVERSA_ATUALIZADA`, `CONVERSA_REMOVIDA`, `CONVERSAS_MUDARAM`.
+Eventos na fila do usuário: `MENSAGEM_NOVA`, `MENSAGEM_ATUALIZADA`, `RECIBOS`, `LEITURA`, `DIGITANDO`, `PRESENCA`, `CONVERSA_ATUALIZADA`, `CONVERSA_REMOVIDA`, `CONVERSAS_MUDARAM`, `MENSAGEM_FIXADA` (todos da conversa) e `PREFERENCIAS` (só os outros aparelhos da mesma pessoa).

@@ -63,6 +63,8 @@ class ChatServiceTest {
     @Mock private ChatNotificador notificador;
     @Mock private ChatRateLimiter rateLimiter;
     @Mock private br.com.someli.chat.repository.ChatReacaoRepository reacaoRepository;
+    @Mock private br.com.someli.chat.repository.ChatAnexoRepository anexoRepository;
+    @Mock private br.com.someli.repository.ClienteRepository clienteRepository;
 
     private ChatService service;
     private Usuario ana;
@@ -71,7 +73,7 @@ class ChatServiceTest {
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(AGORA, ZoneOffset.UTC);
-        ChatMontador montador = new ChatMontador(usuarioRepository, reciboRepository, mensagemRepository, reacaoRepository);
+        ChatMontador montador = new ChatMontador(usuarioRepository, reciboRepository, mensagemRepository, reacaoRepository, anexoRepository, clienteRepository);
         ChatPublicador publicador = new ChatPublicador(participanteRepository, reciboRepository, mensagemRepository,
                 conversaRepository, notificador, montador, clock);
         service = new ChatService(acesso, conversaRepository, participanteRepository, mensagemRepository,
@@ -351,5 +353,81 @@ class ChatServiceTest {
         m.setTexto(texto);
         m.setEnviadaEm(AGORA);
         return m;
+    }
+
+    private static br.com.someli.domain.Cliente cliente(Long id, String razao, String fantasia) {
+        br.com.someli.domain.Cliente c = new br.com.someli.domain.Cliente();
+        c.setId(id);
+        c.setRazaoSocial(razao);
+        c.setNomeFantasia(fantasia);
+        return c;
+    }
+
+    @Test
+    void enviar_citandoClienteSemAlcada_naoGrava() {
+        doThrow(new AcessoNegadoException("Sem alçada sobre este cliente")).when(acesso).exigirCliente(77L);
+        assertThatThrownBy(() -> service.enviar(10L, new EnviarMensagemRequest("#Padaria", "c1", null, 77L)))
+                .isInstanceOf(AcessoNegadoException.class);
+        verify(mensagemRepository, never()).save(any());
+    }
+
+    @Test
+    void enviar_citandoCliente_guardaEMostraOCartao() {
+        when(clienteRepository.findAllById(anyCollection())).thenReturn(List.of(cliente(77L, "PADARIA LTDA", "Pão Bom")));
+        ChatMensagemDTO dto = service.enviar(10L, new EnviarMensagemRequest("#Pão Bom conferir", "c2", null, 77L));
+        ArgumentCaptor<ChatMensagem> salva = ArgumentCaptor.forClass(ChatMensagem.class);
+        verify(mensagemRepository).save(salva.capture());
+        assertThat(salva.getValue().getClienteId()).isEqualTo(77L);
+        assertThat(dto.cliente().id()).isEqualTo(77L);
+        assertThat(dto.cliente().nome()).isEqualTo("Pão Bom");
+    }
+
+    @Test
+    void mensagensDoCliente_semAlcada_recusa() {
+        doThrow(new AcessoNegadoException("Sem alçada sobre este cliente")).when(acesso).exigirCliente(77L);
+        assertThatThrownBy(() -> service.mensagensDoCliente(77L)).isInstanceOf(AcessoNegadoException.class);
+        verify(mensagemRepository, never()).doCliente(anyLong(), anyCollection(), any());
+    }
+
+    @Test
+    void mensagensDoCliente_soDasConversasDeQuemPede() {
+        when(participanteRepository.findByUsuarioIdAndSaiuEmIsNull(1L)).thenReturn(List.of(
+                new ChatParticipante(10L, 1L, ChatParticipante.MEMBRO)));
+        ChatMensagem m = msg(400L, 2L, "Pão Bom mandou o extrato");
+        m.setClienteId(77L);
+        when(mensagemRepository.doCliente(org.mockito.ArgumentMatchers.eq(77L), anyCollection(), any())).thenReturn(List.of(m));
+        when(clienteRepository.findAllById(anyCollection())).thenReturn(List.of(cliente(77L, "PADARIA LTDA", null)));
+
+        List<ChatMensagemDTO> lista = service.mensagensDoCliente(77L);
+
+        ArgumentCaptor<java.util.Collection<Long>> conversas = ArgumentCaptor.forClass(java.util.Collection.class);
+        verify(mensagemRepository).doCliente(org.mockito.ArgumentMatchers.eq(77L), conversas.capture(), any());
+        assertThat(conversas.getValue()).containsExactly(10L);
+        assertThat(lista).extracting(d -> d.cliente().nome()).containsExactly("PADARIA LTDA");
+    }
+
+    @Test
+    void mensagensDoCliente_semConversas_devolveVazio() {
+        when(participanteRepository.findByUsuarioIdAndSaiuEmIsNull(1L)).thenReturn(List.of());
+        assertThat(service.mensagensDoCliente(77L)).isEmpty();
+        verify(mensagemRepository, never()).doCliente(anyLong(), anyCollection(), any());
+    }
+
+    @Test
+    void enviar_comMencoes_guardaSoQuemParticipa_eSemAPropriaPessoa() {
+        ChatMensagemDTO dto = service.enviar(10L, new EnviarMensagemRequest("@Bruno veja", "m1", null, null,
+                List.of(2L, 1L, 99L, 2L)));
+        ArgumentCaptor<ChatMensagem> salva = ArgumentCaptor.forClass(ChatMensagem.class);
+        verify(mensagemRepository).save(salva.capture());
+        assertThat(salva.getValue().getMencaoIds()).containsExactly(2L);
+        assertThat(dto.mencoes()).containsExactly(2L);
+    }
+
+    @Test
+    void enviar_semMencoes_naoGuardaNada() {
+        service.enviar(10L, new EnviarMensagemRequest("oi", "m2"));
+        ArgumentCaptor<ChatMensagem> salva = ArgumentCaptor.forClass(ChatMensagem.class);
+        verify(mensagemRepository).save(salva.capture());
+        assertThat(salva.getValue().getMencoes()).isNull();
     }
 }

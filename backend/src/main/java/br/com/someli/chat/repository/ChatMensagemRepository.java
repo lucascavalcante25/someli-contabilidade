@@ -33,4 +33,15 @@ public interface ChatMensagemRepository extends JpaRepository<ChatMensagem, Long
     @Query("select m from ChatMensagem m where m.id in "
             + "(select max(m2.id) from ChatMensagem m2 where m2.conversaId in :conversaIds group by m2.conversaId)")
     List<ChatMensagem> findUltimasPorConversa(@Param("conversaIds") Collection<Long> conversaIds);
+
+    /** Mensagens que citam o cliente, nas conversas dadas, das mais novas para as mais antigas. */
+    @Query("select m from ChatMensagem m where m.clienteId = :clienteId and m.conversaId in :conversaIds "
+            + "and m.apagadaEm is null order by m.id desc")
+    List<ChatMensagem> doCliente(@Param("clienteId") Long clienteId,
+                                 @Param("conversaIds") Collection<Long> conversaIds, Pageable pageable);
+
+    /** Tempo de guarda: reações, recibos e anexos saem junto (ON DELETE CASCADE); respostas perdem a citação. */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("delete from ChatMensagem m where m.enviadaEm < :limite")
+    int apagarAntesDe(@Param("limite") java.time.Instant limite);
 }

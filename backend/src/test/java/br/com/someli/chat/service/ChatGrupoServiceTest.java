@@ -54,6 +54,8 @@ class ChatGrupoServiceTest {
     @Mock private ChatMensagemRepository mensagemRepository;
     @Mock private ChatReciboRepository reciboRepository;
     @Mock private ChatReacaoRepository reacaoRepository;
+    @Mock private br.com.someli.chat.repository.ChatAnexoRepository anexoRepository;
+    @Mock private br.com.someli.repository.ClienteRepository clienteRepository;
     @Mock private UsuarioRepository usuarioRepository;
     @Mock private ChatNotificador notificador;
 
@@ -67,7 +69,7 @@ class ChatGrupoServiceTest {
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(AGORA, ZoneOffset.UTC);
-        ChatMontador montador = new ChatMontador(usuarioRepository, reciboRepository, mensagemRepository, reacaoRepository);
+        ChatMontador montador = new ChatMontador(usuarioRepository, reciboRepository, mensagemRepository, reacaoRepository, anexoRepository, clienteRepository);
         ChatPublicador publicador = new ChatPublicador(participanteRepository, reciboRepository, mensagemRepository,
                 conversaRepository, notificador, montador, clock);
         service = new ChatGrupoService(acesso, conversaRepository, participanteRepository, usuarioRepository,

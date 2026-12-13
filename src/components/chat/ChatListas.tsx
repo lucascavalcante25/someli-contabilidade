@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { Search, WifiOff, Lock, RotateCw, MessageSquarePlus, Users, Loader2 } from 'lucide-react';
+import { Search, WifiOff, Lock, RotateCw, MessageSquarePlus, Users, Loader2, Archive, ArrowLeft, Star } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useChat } from '@/contexts/ChatContext';
 import { Input } from '@/components/ui/input';
@@ -8,10 +8,11 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { chatApi, classificarErroChat, horaDaLista, textoPresenca, type ErroChat } from '@/lib/chat';
-import { outroParticipante, previaMensagem, tituloConversa, type ChatConversa, type ChatMensagem } from '@/lib/chatEstado';
+import { tituloConversa, type ChatMensagem } from '@/lib/chatEstado';
 import { cn } from '@/lib/utils';
 import ChatAvatar from './ChatAvatar';
-import ChatChecks from './ChatChecks';
+import ChatItemConversa from './ChatItemConversa';
+import ChatFavoritasDialog from './ChatFavoritasDialog';
 import ChatNovoGrupoDialog from './ChatNovoGrupoDialog';
 
 function normalizar(s: string) {
@@ -24,6 +25,8 @@ export default function ChatListas() {
   const [busca, setBusca] = useState('');
   const [aba, setAba] = useState('conversas');
   const [novoGrupo, setNovoGrupo] = useState(false);
+  const [verArquivadas, setVerArquivadas] = useState(false);
+  const [favoritasAberto, setFavoritasAberto] = useState(false);
   const termo = normalizar(busca.trim());
   const [achadas, setAchadas] = useState<ChatMensagem[] | null>(null);
   const [buscando, setBuscando] = useState(false);
@@ -66,11 +69,18 @@ export default function ChatListas() {
     }
   };
 
+  const todas = useMemo(() => estado.ordem.map((id) => estado.conversas[id]).filter(Boolean), [estado.ordem, estado.conversas]);
+  const arquivadas = useMemo(() => todas.filter((c) => c.arquivada), [todas]);
+  const naoLidasArquivadas = arquivadas.reduce((t, c) => t + (c.naoLidas || 0), 0);
   const conversas = useMemo(() => {
-    const lista = estado.ordem.map((id) => estado.conversas[id]).filter(Boolean);
-    if (!termo) return lista;
-    return lista.filter((c) => normalizar(tituloConversa(c, user?.id)).includes(termo));
-  }, [estado.ordem, estado.conversas, termo, user?.id]);
+    // Na busca aparecem também as arquivadas.
+    if (termo) return todas.filter((c) => normalizar(tituloConversa(c, user?.id)).includes(termo));
+    return todas.filter((c) => !!c.arquivada === verArquivadas);
+  }, [todas, termo, user?.id, verArquivadas]);
+
+  useEffect(() => {
+    if (verArquivadas && arquivadas.length === 0) setVerArquivadas(false);
+  }, [verArquivadas, arquivadas.length]);
 
   const pessoas = useMemo(
     () => (termo ? usuarios.filter((u) => normalizar(u.nome).includes(termo)) : usuarios),
@@ -121,6 +131,22 @@ export default function ChatListas() {
         </TabsList>
 
         <TabsContent value="conversas" className="mt-2 min-h-0 flex-1 overflow-y-auto">
+          {!termo && verArquivadas && (
+            <button type="button" onClick={() => setVerArquivadas(false)}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-medium hover:bg-muted">
+              <ArrowLeft size={16} /> Arquivadas
+            </button>
+          )}
+          {!termo && !verArquivadas && arquivadas.length > 0 && (
+            <button type="button" onClick={() => setVerArquivadas(true)}
+              className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-muted">
+              <span className="flex h-10 w-10 items-center justify-center text-muted-foreground"><Archive size={18} /></span>
+              <span className="flex-1 font-medium">Arquivadas</span>
+              <span className={cn('text-xs', naoLidasArquivadas > 0 ? 'font-semibold text-primary' : 'text-muted-foreground')}>
+                {naoLidasArquivadas > 0 ? `${naoLidasArquivadas} não lida${naoLidasArquivadas > 1 ? 's' : ''}` : arquivadas.length}
+              </span>
+            </button>
+          )}
           {carregando && estado.ordem.length === 0 ? (
             <ListaCarregando />
           ) : conversas.length === 0 ? (
@@ -134,14 +160,17 @@ export default function ChatListas() {
           ) : (
             <ul>
               {conversas.map((c) => (
-                <ItemConversa key={c.id} c={c} euId={user?.id} onAbrir={() => abrirConversa(c.id)} />
+                <ChatItemConversa key={c.id} c={c} euId={user?.id} onAbrir={() => abrirConversa(c.id)} />
               ))}
             </ul>
           )}
-          {!termo && (
-            <div className="px-3 py-2">
-              <Button size="sm" variant="ghost" onClick={() => setNovoGrupo(true)} className="w-full justify-start">
+          {!termo && !verArquivadas && (
+            <div className="grid grid-cols-2 gap-1 px-3 py-2">
+              <Button size="sm" variant="ghost" onClick={() => setNovoGrupo(true)} className="justify-start">
                 <Users size={14} className="mr-2" /> Novo grupo
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setFavoritasAberto(true)} className="justify-start">
+                <Star size={14} className="mr-2" /> Favoritas
               </Button>
             </div>
           )}
@@ -210,53 +239,8 @@ export default function ChatListas() {
         </TabsContent>
       </Tabs>
       <ChatNovoGrupoDialog aberto={novoGrupo} onFechar={() => setNovoGrupo(false)} />
+      <ChatFavoritasDialog aberto={favoritasAberto} onFechar={() => setFavoritasAberto(false)} />
     </div>
-  );
-}
-
-function ItemConversa({ c, euId, onAbrir }: { c: ChatConversa; euId?: number; onAbrir: () => void }) {
-  const { estado } = useChat();
-  const ehGrupo = c.tipo === 'GRUPO';
-  const outro = ehGrupo ? undefined : outroParticipante(c, euId);
-  const presenca = outro ? estado.presencas[outro.usuarioId] : undefined;
-  const u = c.ultimaMensagem;
-  const digitando = estado.digitando[c.id];
-  const previa = digitando
-    ? ehGrupo ? `${digitando.nome.split(' ')[0]} está digitando…` : 'digitando…'
-    : !u
-      ? 'Sem mensagens'
-      : previaMensagem(u, euId, ehGrupo);
-  return (
-    <li>
-      <button type="button" onClick={onAbrir} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted">
-        <ChatAvatar
-          usuarioId={ehGrupo ? c.id : outro?.usuarioId}
-          nome={tituloConversa(c, euId)}
-          temFoto={outro?.temFoto}
-          status={outro?.inativo ? undefined : presenca?.status}
-        />
-        <span className="min-w-0 flex-1">
-          <span className="flex items-baseline gap-2">
-            <span className={cn('flex-1 truncate text-sm', c.naoLidas > 0 ? 'font-semibold' : 'font-medium')}>
-              {tituloConversa(c, euId)}
-            </span>
-            <span className={cn('shrink-0 text-[11px]', c.naoLidas > 0 ? 'text-primary' : 'text-muted-foreground')}>
-              {horaDaLista(c.ultimaMensagemEm)}
-            </span>
-          </span>
-          <span className="flex items-center gap-1">
-            {u && u.remetenteId === euId && u.tipo !== 'SISTEMA' && !digitando && <ChatChecks m={u} />}
-            <span className={cn('flex-1 truncate text-xs', digitando ? 'text-primary' : 'text-muted-foreground')}>{previa}</span>
-            {c.naoLidas > 0 && (
-              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">
-                {c.naoLidas > 99 ? '99+' : c.naoLidas}
-                <span className="sr-only"> não lidas</span>
-              </span>
-            )}
-          </span>
-        </span>
-      </button>
-    </li>
   );
 }
 

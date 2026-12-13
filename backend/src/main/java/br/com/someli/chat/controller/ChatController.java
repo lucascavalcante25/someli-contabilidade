@@ -76,6 +76,12 @@ public class ChatController {
         return chatService.buscar(q, conversaId);
     }
 
+    /** "Conversas" da ficha do cliente. Alçada e participação conferidas no service. */
+    @GetMapping("/clientes/{clienteId}/mensagens")
+    public List<ChatMensagemDTO> conversasDoCliente(@PathVariable Long clienteId) {
+        return chatService.mensagensDoCliente(clienteId);
+    }
+
     @PostMapping("/conversas/{id}/mensagens")
     public ChatMensagemDTO enviar(@PathVariable Long id, @Valid @RequestBody EnviarMensagemRequest req) {
         return chatService.enviar(id, req);

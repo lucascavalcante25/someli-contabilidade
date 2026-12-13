@@ -54,12 +54,15 @@ class ChatMensagemAcoesServiceTest {
     @Mock private ChatAcesso acesso;
     @Mock private ChatMensagemRepository mensagemRepository;
     @Mock private ChatReacaoRepository reacaoRepository;
+    @Mock private br.com.someli.chat.repository.ChatAnexoRepository anexoRepository;
+    @Mock private br.com.someli.repository.ClienteRepository clienteRepository;
     @Mock private ChatParticipanteRepository participanteRepository;
     @Mock private ChatReciboRepository reciboRepository;
     @Mock private ChatConversaRepository conversaRepository;
     @Mock private UsuarioRepository usuarioRepository;
     @Mock private ChatNotificador notificador;
     @Mock private ChatRateLimiter rateLimiter;
+    @Mock private ChatAnexoService anexoService;
 
     private ChatMensagemAcoesService service;
     private Usuario ana;
@@ -69,11 +72,11 @@ class ChatMensagemAcoesServiceTest {
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(AGORA, ZoneOffset.UTC);
-        ChatMontador montador = new ChatMontador(usuarioRepository, reciboRepository, mensagemRepository, reacaoRepository);
+        ChatMontador montador = new ChatMontador(usuarioRepository, reciboRepository, mensagemRepository, reacaoRepository, anexoRepository, clienteRepository);
         ChatPublicador publicador = new ChatPublicador(participanteRepository, reciboRepository, mensagemRepository,
                 conversaRepository, notificador, montador, clock);
         service = new ChatMensagemAcoesService(acesso, mensagemRepository, reacaoRepository, publicador, montador,
-                rateLimiter, clock, 15);
+                rateLimiter, anexoService, clock, 15);
         ana = usuario(1L, "Ana");
         when(acesso.usuarioAtual()).thenReturn(ana);
         when(usuarioRepository.findAllById(anyCollection())).thenReturn(List.of(ana, usuario(2L, "Bruno")));
@@ -234,5 +237,37 @@ class ChatMensagemAcoesServiceTest {
             List<String> tipos = new ArrayList<>(ev.getAllValues().stream().map(ChatEvento::tipo).toList());
             assertThat(tipos).contains("MENSAGEM_ATUALIZADA");
         }
+    }
+
+    // ------------------------------------------------------------ anexos
+
+    @Test
+    void apagar_mensagemComAnexo_tiraOArquivo() {
+        minha.setTipo(ChatMensagem.ANEXO);
+        service.apagar(100L);
+        verify(anexoService).aoApagar(minha);
+    }
+
+    @Test
+    void encaminhar_anexo_copiaOArquivoParaCadaDestino() {
+        minha.setTipo(ChatMensagem.ANEXO);
+        List<ChatMensagem> novas = new ArrayList<>();
+        org.mockito.Mockito.doAnswer(inv -> { novas.add(inv.getArgument(1)); return null; })
+                .when(anexoService).copiar(eq(minha), any(ChatMensagem.class));
+
+        service.encaminhar(100L, List.of(20L, 30L));
+
+        assertThat(novas).extracting(ChatMensagem::getConversaId).containsExactly(20L, 30L);
+        assertThat(novas).allSatisfy(n -> {
+            assertThat(n.getTipo()).isEqualTo(ChatMensagem.ANEXO);
+            assertThat(n.getId()).isNotNull();
+            assertThat(n.getEncaminhada()).isTrue();
+        });
+    }
+
+    @Test
+    void encaminhar_texto_naoMexeEmAnexo() {
+        service.encaminhar(100L, List.of(20L));
+        verify(anexoService, never()).copiar(any(), any());
     }
 }

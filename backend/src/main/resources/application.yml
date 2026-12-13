@@ -38,6 +38,14 @@ logging:
 app:
   upload:
     base-path: ${UPLOAD_PATH:./data/uploads}
+  chat:
+    anexos:
+      # Limite por arquivo do chat (o nginx aceita até 55 MB por requisição).
+      tamanho-maximo-mb: ${CHAT_ANEXO_MAX_MB:25}
+    retencao:
+      # Tempo de guarda em dias; 0 = guardar sempre. Roda todo dia às 3h30 (horário de Brasília).
+      anexos-dias: ${CHAT_RETENCAO_ANEXOS_DIAS:0}
+      mensagens-dias: ${CHAT_RETENCAO_MENSAGENS_DIAS:0}
   certificados:
     # 32 bytes em Base64 (openssl rand -base64 32). Sem valor: envio de certificado A1 fica desligado.
     chave-mestra: ${CERTIFICADO_CHAVE_MESTRA:}

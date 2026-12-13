@@ -12,7 +12,9 @@ export interface EventoChat {
     | 'PRESENCA'
     | 'CONVERSA_ATUALIZADA'
     | 'CONVERSA_REMOVIDA'
-    | 'CONVERSAS_MUDARAM';
+    | 'CONVERSAS_MUDARAM'
+    | 'MENSAGEM_FIXADA'
+    | 'PREFERENCIAS';
   dados: unknown;
 }
 

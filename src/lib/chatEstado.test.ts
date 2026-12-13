@@ -15,6 +15,9 @@ const conversa = (id: number, extra: Partial<ChatConversa> = {}): ChatConversa =
   naoLidas: 0,
   primeiraNaoLidaId: null,
   silenciadoAte: null,
+  fixada: false,
+  arquivada: false,
+  mensagemFixada: null,
   ultimaMensagemEm: null,
   ...extra,
 });
@@ -35,6 +38,9 @@ const msg = (id: number, extra: Partial<ChatMensagem> = {}): ChatMensagem => ({
   respostaA: null,
   encaminhada: false,
   reacoes: [],
+  anexo: null,
+  cliente: null,
+  mencoes: [],
   ...extra,
 });
 
@@ -185,6 +191,15 @@ describe('fase 2: mensagens ricas e grupos', () => {
     expect(previaMensagem(msg(1, { texto: null, apagada: true }), 1, false)).toBe('Mensagem apagada');
   });
 
+  it('prévia de anexo: rótulo do tipo e a legenda quando houver', () => {
+    const anexo = { id: 5, nome: 'a.webm', tipo: 'audio/webm', categoria: 'AUDIO' as const, tamanho: 10, largura: null, altura: null, duracaoSegundos: 12, temMiniatura: false };
+    expect(previaMensagem(msg(1, { tipo: 'ANEXO', texto: null, anexo }), 1, false)).toBe('🎤 Áudio (0:12)');
+    expect(previaMensagem(msg(1, { tipo: 'ANEXO', texto: 'segue', anexo: { ...anexo, categoria: 'IMAGEM' } }), 1, true))
+      .toBe('Bruno: 📷 segue');
+    expect(previaMensagem(msg(1, { tipo: 'ANEXO', texto: null, anexo: null, remetenteId: 1 }), 1, false))
+      .toBe('Você: 📎 Arquivo não disponível');
+  });
+
   it('dono do grupo', () => {
     const g = conversa(20, { tipo: 'GRUPO', participantes: [
       { usuarioId: 1, nome: 'Ana', temFoto: false, inativo: false, papel: 'DONO' },
@@ -193,5 +208,34 @@ describe('fase 2: mensagens ricas e grupos', () => {
     expect(souDono(g, 1)).toBe(true);
     expect(souDono(g, 2)).toBe(false);
     expect(souDono({ ...g, setor: 'FISCAL' }, 1)).toBe(false);
+  });
+});
+
+describe('fase 5: fixar, arquivar e silenciar', () => {
+  it('conversa fixada fica no topo mesmo sem mensagem recente', () => {
+    let s = chatReducer(estadoInicial, {
+      tipo: 'CONVERSAS',
+      conversas: [conversa(1, { ultimaMensagemEm: '2026-12-12T10:00:00Z' }), conversa(2, { ultimaMensagemEm: '2026-12-01T10:00:00Z' })],
+    });
+    expect(s.ordem).toEqual([1, 2]);
+    s = chatReducer(s, { tipo: 'PREFERENCIAS', preferencias: { conversaId: 2, silenciadoAte: null, fixada: true, arquivada: false } });
+    expect(s.ordem).toEqual([2, 1]);
+    expect(s.conversas[2].fixada).toBe(true);
+  });
+
+  it('aviso do grupo (sem as minhas preferências) não desfaz silenciar, fixar ou arquivar', () => {
+    let s = chatReducer(estadoInicial, { tipo: 'CONVERSAS', conversas: [conversa(1)] });
+    s = chatReducer(s, { tipo: 'PREFERENCIAS', preferencias: { conversaId: 1, silenciadoAte: '2099-01-01T00:00:00Z', fixada: true, arquivada: true } });
+    s = chatReducer(s, { tipo: 'CONVERSA', conversa: conversa(1, { nome: 'Novo nome' }) });
+    expect(s.conversas[1]).toMatchObject({ nome: 'Novo nome', silenciadoAte: '2099-01-01T00:00:00Z', fixada: true, arquivada: true });
+  });
+
+  it('mensagem fixada apagada sai do topo; editada muda o texto do topo', () => {
+    const fixada = { id: 7, remetenteId: 2, remetenteNome: 'Bruno', texto: 'antes', apagada: false };
+    let s = chatReducer(estadoInicial, { tipo: 'CONVERSAS', conversas: [conversa(1, { mensagemFixada: fixada })] });
+    s = chatReducer(s, { tipo: 'MENSAGEM_ATUALIZADA', mensagem: msg(7, { conversaId: 1, texto: 'depois', editadaEm: '2026-12-12T15:00:00Z' }) });
+    expect(s.conversas[1].mensagemFixada?.texto).toBe('depois');
+    s = chatReducer(s, { tipo: 'MENSAGEM_ATUALIZADA', mensagem: msg(7, { conversaId: 1, texto: null, apagada: true }) });
+    expect(s.conversas[1].mensagemFixada).toBeNull();
   });
 });

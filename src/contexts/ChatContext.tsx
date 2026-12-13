@@ -11,18 +11,23 @@ import {
   type ChatUsuario,
   type ErroChat,
   type MinhaPresenca,
+  type OpcaoSilenciar,
 } from '@/lib/chat';
 import {
   chatReducer,
   estadoInicial,
   totalNaoLidas,
+  type ChatClienteRef,
   type ChatConversa,
   type ChatEstado,
   type ChatMensagem,
+  type ChatPreferencias,
   type ChatPresenca,
   type StatusEntrega,
 } from '@/lib/chatEstado';
+import { categoriaDoArquivo, enviarAnexo as enviarAnexoApi } from '@/lib/chatAnexos';
 import { criarChatSocket, type ChatSocket, type EstadoConexao, type EventoChat } from '@/lib/chatSocket';
+import { useChatAvisos, type PermissaoAvisos } from '@/hooks/useChatAvisos';
 
 const DIGITANDO_MS = 5000;
 const INTERVALO_DIGITANDO_MS = 3000;
@@ -44,7 +49,22 @@ interface ChatContextType {
   conversarCom: (usuarioId: number) => Promise<void>;
   carregarMensagens: (conversaId: number) => Promise<void>;
   carregarAntigas: (conversaId: number) => Promise<void>;
-  enviar: (conversaId: number, texto: string, respondendo?: ChatMensagem | null) => Promise<void>;
+  enviar: (conversaId: number, texto: string, respondendo?: ChatMensagem | null, cliente?: ChatClienteRef | null,
+    mencoes?: number[]) => Promise<void>;
+  /** Silenciar, fixar e arquivar a conversa (só para mim). */
+  preferencias: (conversaId: number, p: { silenciar?: OpcaoSilenciar; fixada?: boolean; arquivada?: boolean }) => Promise<void>;
+  /** Mensagem no topo da conversa, para todos; null desafixa. */
+  fixarMensagem: (conversaId: number, mensagemId: number | null) => Promise<void>;
+  favoritas: Set<number>;
+  favoritar: (m: ChatMensagem) => Promise<void>;
+  /** Permissão de notificação do navegador e o pedido (precisa de um clique). */
+  permissaoAvisos: PermissaoAvisos;
+  pedirPermissaoAvisos: () => Promise<void>;
+  /** Um arquivo por mensagem, como no WhatsApp; a legenda vai junto. */
+  enviarAnexo: (conversaId: number, arquivo: File, op?: { legenda?: string; respondendo?: ChatMensagem | null;
+    duracaoSegundos?: number | null }) => Promise<void>;
+  /** Porcentagem do envio de cada anexo em andamento, pelo idEnvio. */
+  progresso: Record<string, number>;
   reagir: (m: ChatMensagem, emoji: string) => Promise<void>;
   editar: (m: ChatMensagem, texto: string) => Promise<void>;
   apagar: (m: ChatMensagem) => Promise<void>;
@@ -85,6 +105,17 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const abertaRef = useRef<{ id: number | null; painel: boolean }>({ id: null, painel: false });
   abertaRef.current = { id: conversaAbertaId, painel: painelAberto };
   const ultimoDigitandoRef = useRef<Record<number, number>>({});
+  const [favoritas, setFavoritas] = useState<Set<number>>(() => new Set());
+  const irParaMensagemRef = useRef<(conversaId: number, mensagemId: number) => void>(() => undefined);
+  const avisos = useChatAvisos({
+    naoLidas: habilitado ? totalNaoLidas(estado) : 0,
+    euId,
+    somAtivo: minhaPresenca?.somAtivo ?? true,
+    status: minhaPresenca?.status,
+    aoAbrir: (conversaId, mensagemId) => irParaMensagemRef.current(conversaId, mensagemId),
+  });
+  const avisarRef = useRef(avisos.avisar);
+  avisarRef.current = avisos.avisar;
 
   const conversaVisivel = useCallback((conversaId: number) => {
     const { id, painel } = abertaRef.current;
@@ -105,11 +136,13 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     if (!habilitado) return;
     setCarregando(true);
     try {
-      const [conversas, pessoas, presenca] = await Promise.all([
+      const [conversas, pessoas, presenca, idsFavoritas] = await Promise.all([
         chatApi.conversas(),
         chatApi.usuarios(),
         chatApi.minhaPresenca(),
+        chatApi.idsFavoritas().catch(() => [] as number[]),
       ]);
+      setFavoritas(new Set(idsFavoritas));
       dispatch({ tipo: 'CONVERSAS', conversas });
       setUsuarios(pessoas);
       dispatch({ tipo: 'PRESENCAS', presencas: pessoas.map((u) => u.presenca) });
@@ -148,6 +181,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         const aberta = conversaVisivel(m.conversaId);
         if (!estadoRef.current.conversas[m.conversaId]) void recarregar();
         dispatch({ tipo: 'MENSAGEM_NOVA', mensagem: m, euId, aberta });
+        const { id: abertaId, painel } = abertaRef.current;
+        avisarRef.current(m, estadoRef.current.conversas[m.conversaId], painel && abertaId === m.conversaId);
         if (m.remetenteId !== euId) {
           socketRef.current?.entregue([m.id]);
           if (aberta) chatApi.marcarLida(m.conversaId, m.id).catch(() => undefined);
@@ -158,7 +193,11 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         dispatch({ tipo: 'MENSAGEM_ATUALIZADA', mensagem: e.dados as ChatMensagem });
         break;
       case 'CONVERSA_ATUALIZADA':
+      case 'MENSAGEM_FIXADA':
         dispatch({ tipo: 'CONVERSA', conversa: e.dados as ChatConversa });
+        break;
+      case 'PREFERENCIAS':
+        dispatch({ tipo: 'PREFERENCIAS', preferencias: e.dados as ChatPreferencias });
         break;
       case 'CONVERSA_REMOVIDA': {
         const d = e.dados as { conversaId: number };
@@ -329,9 +368,12 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     setAlvo({ conversaId, mensagemId, vez: Date.now() });
   }, [abrirConversa]);
 
-  const mandar = useCallback(async (conversaId: number, texto: string, idEnvio: string, respostaAId?: number | null) => {
+    irParaMensagemRef.current = (c, m) => void irParaMensagem(c, m);
+
+const mandar = useCallback(async (conversaId: number, texto: string, idEnvio: string, respostaAId?: number | null,
+    clienteId?: number | null, mencoes?: number[]) => {
     try {
-      const salva = await chatApi.enviar(conversaId, texto, idEnvio, respostaAId);
+      const salva = await chatApi.enviar(conversaId, texto, idEnvio, respostaAId, clienteId, mencoes);
       if (euId) dispatch({ tipo: 'MENSAGEM_NOVA', mensagem: salva, euId, aberta: true });
     } catch (e) {
       dispatch({ tipo: 'FALHOU', conversaId, idEnvio });
@@ -339,7 +381,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     }
   }, [euId]);
 
-  const enviar = useCallback(async (conversaId: number, texto: string, respondendo?: ChatMensagem | null) => {
+  const enviar = useCallback(async (conversaId: number, texto: string, respondendo?: ChatMensagem | null,
+    cliente?: ChatClienteRef | null, mencoes: number[] = []) => {
     if (!euId || !user) return;
     // Depois de saltar para uma mensagem antiga, volta ao fim antes de mandar.
     if (estadoRef.current.temMaisNovas[conversaId]) await carregarMensagens(conversaId);
@@ -365,11 +408,104 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
           : null,
         encaminhada: false,
         reacoes: [],
+        anexo: null,
+        cliente: cliente ?? null,
+        mencoes,
         estadoLocal: 'enviando',
       },
     });
-    await mandar(conversaId, texto, idEnvio, respondendo?.id);
+    await mandar(conversaId, texto, idEnvio, respondendo?.id, cliente?.id, mencoes);
   }, [euId, user, mandar, carregarMensagens]);
+
+  const preferencias = useCallback(async (conversaId: number, p: { silenciar?: OpcaoSilenciar; fixada?: boolean; arquivada?: boolean }) => {
+    dispatch({ tipo: 'PREFERENCIAS', preferencias: await chatApi.preferencias(conversaId, p) });
+  }, []);
+
+  const fixarMensagem = useCallback(async (conversaId: number, mensagemId: number | null) => {
+    // O servidor avisa todos (inclusive quem fixou) com a conversa atualizada.
+    await chatApi.fixarMensagem(conversaId, mensagemId);
+  }, []);
+
+  const favoritar = useCallback(async (m: ChatMensagem) => {
+    const { favorita } = await chatApi.favoritar(m.id);
+    setFavoritas((atual) => {
+      const nova = new Set(atual);
+      if (favorita) nova.add(m.id);
+      else nova.delete(m.id);
+      return nova;
+    });
+  }, []);
+
+  const [progresso, setProgresso] = useState<Record<string, number>>({});
+  /** Arquivo de cada envio em andamento ou que falhou: "tentar de novo" manda o mesmo arquivo. */
+  const pendentesRef = useRef(new Map<string, { arquivo: File; legenda?: string; duracaoSegundos?: number | null }>());
+
+  const subirAnexo = useCallback(async (conversaId: number, idEnvio: string, respostaAId?: number | null) => {
+    const p = pendentesRef.current.get(idEnvio);
+    if (!p) return;
+    try {
+      const salva = await enviarAnexoApi(conversaId, p.arquivo, {
+        idEnvio,
+        legenda: p.legenda,
+        respostaAId,
+        duracaoSegundos: p.duracaoSegundos,
+        aoProgredir: (pc) => setProgresso((atual) => ({ ...atual, [idEnvio]: pc })),
+      });
+      pendentesRef.current.delete(idEnvio);
+      if (euId) dispatch({ tipo: 'MENSAGEM_NOVA', mensagem: salva, euId, aberta: true });
+    } catch (e) {
+      dispatch({ tipo: 'FALHOU', conversaId, idEnvio });
+      throw e;
+    } finally {
+      setProgresso((atual) => {
+        const { [idEnvio]: _fim, ...resto } = atual;
+        return resto;
+      });
+    }
+  }, [euId]);
+
+  const enviarAnexo = useCallback(async (conversaId: number, arquivo: File, op: { legenda?: string;
+    respondendo?: ChatMensagem | null; duracaoSegundos?: number | null } = {}) => {
+    if (!euId || !user) return;
+    if (estadoRef.current.temMaisNovas[conversaId]) await carregarMensagens(conversaId);
+    const idEnvio = gerarIdEnvio();
+    const categoria = categoriaDoArquivo(arquivo.name) ?? 'ARQUIVO';
+    const legenda = op.legenda?.trim() || undefined;
+    pendentesRef.current.set(idEnvio, { arquivo, legenda, duracaoSegundos: op.duracaoSegundos });
+    const respondendo = op.respondendo;
+    dispatch({
+      tipo: 'ENVIANDO',
+      mensagem: {
+        id: -Date.now() - Math.floor(Math.random() * 1000),
+        conversaId,
+        remetenteId: euId,
+        remetenteNome: user.nome,
+        remetenteInativo: false,
+        tipo: 'ANEXO',
+        texto: legenda ?? null,
+        enviadaEm: new Date().toISOString(),
+        editadaEm: null,
+        apagada: false,
+        idEnvio,
+        status: null,
+        respostaA: respondendo
+          ? { id: respondendo.id, remetenteId: respondendo.remetenteId, remetenteNome: respondendo.remetenteNome,
+              texto: respondendo.texto, apagada: respondendo.apagada }
+          : null,
+        encaminhada: false,
+        reacoes: [],
+        anexo: {
+          id: -1, nome: arquivo.name, tipo: arquivo.type, categoria, tamanho: arquivo.size, largura: null,
+          altura: null, duracaoSegundos: op.duracaoSegundos ?? null, temMiniatura: false,
+        },
+        cliente: null,
+        mencoes: [],
+        estadoLocal: 'enviando',
+        urlLocal: categoria === 'ARQUIVO' ? undefined : URL.createObjectURL(arquivo),
+      },
+    });
+    await subirAnexo(conversaId, idEnvio, respondendo?.id);
+  }, [euId, user, carregarMensagens, subirAnexo]);
 
   const reagir = useCallback(async (m: ChatMensagem, emoji: string) => {
     dispatch({ tipo: 'MENSAGEM_ATUALIZADA', mensagem: await chatApi.reagir(m.id, emoji) });
@@ -395,11 +531,16 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const tentarDeNovo = useCallback(async (m: ChatMensagem) => {
+    if (m.tipo === 'ANEXO' && m.idEnvio) {
+      dispatch({ tipo: 'ENVIANDO', mensagem: { ...m, estadoLocal: 'enviando' } });
+      await subirAnexo(m.conversaId, m.idEnvio, m.respostaA?.id);
+      return;
+    }
     if (!m.idEnvio || !m.texto) return;
     dispatch({ tipo: 'ENVIANDO', mensagem: { ...m, estadoLocal: 'enviando' } });
     // Mesmo idEnvio: se a primeira tentativa chegou a gravar, o servidor devolve a mesma mensagem.
-    await mandar(m.conversaId, m.texto, m.idEnvio, m.respostaA?.id);
-  }, [mandar]);
+    await mandar(m.conversaId, m.texto, m.idEnvio, m.respostaA?.id, m.cliente?.id, m.mencoes);
+  }, [mandar, subirAnexo]);
 
   const avisarDigitando = useCallback((conversaId: number) => {
     const agora = Date.now();
@@ -442,6 +583,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     carregarMensagens,
     carregarAntigas,
     enviar,
+    enviarAnexo,
+    progresso,
     reagir,
     editar,
     apagar,
@@ -456,8 +599,14 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     avisarDigitando,
     atualizarPresenca,
     recarregar,
-  }), [habilitado, estado, usuarios, minhaPresenca, conexao, carregando, erro, painelAberto, conversaAbertaId,
-    abrirConversa, fecharConversa, conversarCom, carregarMensagens, carregarAntigas, enviar, reagir, editar, apagar,
+    preferencias,
+    fixarMensagem,
+    favoritas,
+    favoritar,
+    permissaoAvisos: avisos.permissao,
+    pedirPermissaoAvisos: avisos.pedirPermissao,
+  }), [avisos.permissao, avisos.pedirPermissao, preferencias, fixarMensagem, favoritas, favoritar, habilitado, estado, usuarios, minhaPresenca, conexao, carregando, erro, painelAberto, conversaAbertaId,
+    abrirConversa, fecharConversa, conversarCom, carregarMensagens, carregarAntigas, enviar, enviarAnexo, progresso, reagir, editar, apagar,
     encaminhar, irParaMensagem, carregarNovas, alvo, aplicarConversa, removerConversa, tentarDeNovo, marcarLida,
     avisarDigitando, atualizarPresenca, recarregar]);
 

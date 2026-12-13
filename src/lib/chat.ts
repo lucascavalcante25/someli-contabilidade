@@ -1,6 +1,7 @@
 import { API_BASE_URL } from '@/lib/api';
+import type { ClienteCitavel } from '@/lib/chatClientes';
 import { apiFetch } from '@/lib/http';
-import type { ChatConversa, ChatMensagem, ChatPresenca } from '@/lib/chatEstado';
+import type { ChatConversa, ChatMensagem, ChatPreferencias, ChatPresenca } from '@/lib/chatEstado';
 
 /** Escritório no Brasil: horários do chat sempre no fuso de Brasília. */
 const FUSO = 'America/Sao_Paulo';
@@ -94,10 +95,34 @@ export const chatApi = {
     q.set('limite', String(params.limite ?? TAMANHO_PAGINA));
     return chamar<ChatMensagem[]>(`/chat/conversas/${conversaId}/mensagens?${q.toString()}`);
   },
-  enviar: (conversaId: number, texto: string, idEnvio: string, respostaAId?: number | null) =>
+  enviar: (conversaId: number, texto: string, idEnvio: string, respostaAId?: number | null, clienteId?: number | null,
+    mencoes?: number[]) =>
     chamar<ChatMensagem>(`/chat/conversas/${conversaId}/mensagens`, {
       method: 'POST',
-      body: JSON.stringify({ texto, idEnvio, respostaAId: respostaAId ?? null }),
+      body: JSON.stringify({ texto, idEnvio, respostaAId: respostaAId ?? null, clienteId: clienteId ?? null,
+        mencoes: mencoes?.length ? mencoes : null }),
+    }),
+  /** Silenciar, fixar e arquivar: só muda o que vier. */
+  preferencias: (conversaId: number, p: { silenciar?: OpcaoSilenciar; fixada?: boolean; arquivada?: boolean }) =>
+    chamar<ChatPreferencias>(`/chat/conversas/${conversaId}/preferencias`, { method: 'PUT', body: JSON.stringify(p) }),
+  /** null desafixa. */
+  fixarMensagem: (conversaId: number, mensagemId: number | null) =>
+    chamar<void>(`/chat/conversas/${conversaId}/mensagem-fixada`, { method: 'PUT', body: JSON.stringify({ mensagemId }) }),
+  favoritar: (mensagemId: number) =>
+    chamar<{ favorita: boolean }>(`/chat/mensagens/${mensagemId}/favorita`, { method: 'POST' }),
+  favoritas: () => chamar<ChatMensagem[]>('/chat/favoritas'),
+  idsFavoritas: () => chamar<number[]>('/chat/favoritas/ids'),
+  /** null quando a página não tem prévia (204). */
+  previaLink: (url: string) =>
+    chamar<ChatPreviaLink | undefined>(`/chat/previa-link?url=${encodeURIComponent(url)}`).then((r) => r ?? null),
+  /** Clientes na alçada de quem pede, para citar com #. */
+  clientesParaCitar: () => chamar<ClienteCitavel[]>('/clientes'),
+  /** "Conversas" da ficha do cliente. */
+  conversasDoCliente: (clienteId: number) => chamar<ChatMensagem[]>(`/chat/clientes/${clienteId}/mensagens`),
+  enviarDocumento: (conversaId: number, documentoId: number, idEnvio: string, legenda?: string) =>
+    chamar<ChatMensagem>(`/chat/conversas/${conversaId}/documentos`, {
+      method: 'POST',
+      body: JSON.stringify({ documentoId, idEnvio, legenda: legenda || null }),
     }),
   mensagensAoRedor: (conversaId: number, mensagemId: number) =>
     chamar<ChatMensagem[]>(`/chat/conversas/${conversaId}/mensagens?aoRedorDe=${mensagemId}`),
@@ -132,6 +157,15 @@ export const chatApi = {
 };
 
 export const TAMANHO_PAGINA = 30;
+
+export type OpcaoSilenciar = 'OITO_HORAS' | 'UMA_SEMANA' | 'SEMPRE' | 'NAO';
+
+export interface ChatPreviaLink {
+  url: string;
+  titulo: string;
+  descricao: string | null;
+  site: string;
+}
 
 export function gerarIdEnvio(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
@@ -279,4 +313,21 @@ export function podeEditar(
 ): boolean {
   if (m.remetenteId !== euId || m.tipo !== 'TEXTO' || m.apagada || m.id < 0) return false;
   return agora.getTime() - Date.parse(m.enviadaEm) <= EDITAR_ATE_MINUTOS * 60_000;
+}
+
+// ------------------------------------------------------------------ prévia de link
+
+const previasGuardadas = new Map<string, Promise<ChatPreviaLink | null>>();
+
+/** Mesma URL só é pedida uma vez por sessão; erro (limite, rede) vira "sem prévia" e pode tentar de novo depois. */
+export function previaLinkComCache(url: string): Promise<ChatPreviaLink | null> {
+  const guardada = previasGuardadas.get(url);
+  if (guardada) return guardada;
+  const pedido = chatApi.previaLink(url).catch(() => {
+    previasGuardadas.delete(url);
+    return null;
+  });
+  if (previasGuardadas.size > 300) previasGuardadas.clear();
+  previasGuardadas.set(url, pedido);
+  return pedido;
 }

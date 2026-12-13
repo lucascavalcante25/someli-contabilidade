@@ -26,6 +26,9 @@ import { ENABLE_XML_IMPORT } from '@/lib/constants';
 import SolicitacoesDocumento from '@/components/clientes/SolicitacoesDocumento';
 import NotasFiscaisPainel from '@/components/clientes/notas/NotasFiscaisPainel';
 import DocumentosTabela from '@/components/clientes/DocumentosTabela';
+import ClienteConversasChat from '@/components/chat/ClienteConversasChat';
+import ChatEnviarDocumentoDialog, { type DocumentoParaChat } from '@/components/chat/ChatEnviarDocumentoDialog';
+import { useChat } from '@/contexts/ChatContext';
 import ResponsavelLegalContato from '@/components/clientes/ResponsavelLegalContato';
 import { ACEITOS_DOCUMENTO } from '@/lib/documentoPrevia';
 import { rotuloTipoObrigacao, type TIPOS_OBRIGACAO } from '@/lib/classificacao';
@@ -168,6 +171,8 @@ export function ClienteDetalhePanel({
   const [showForm, setShowForm] = useState(false);
   const [editingObrigacao, setEditingObrigacao] = useState<ClienteObrigacao | null>(null);
   const [tab, setTab] = useState(initialTab);
+  const { habilitado: chatHabilitado } = useChat();
+  const [docParaChat, setDocParaChat] = useState<DocumentoParaChat | null>(null);
 
   const getAuthHeaders = () => ({ 'Content-Type': 'application/json' });
 
@@ -881,6 +886,9 @@ export function ClienteDetalhePanel({
               </div>
             );
           })()}
+          <div className="mt-4">
+            <ClienteConversasChat clienteId={cliente.id} onAbrirChat={variant === 'modal' ? onClose : undefined} />
+          </div>
         </TabsContent>
 
         <TabsContent value="dados" className="mt-4 focus-visible:outline-none">
@@ -1164,7 +1172,10 @@ export function ClienteDetalhePanel({
               documentos={documentosGerais}
               onBaixar={(doc) => void handleDownloadDocumento(doc)}
               onExcluir={(docId) => void handleDeleteDocumento(docId)}
+              onEnviarNoChat={chatHabilitado ? setDocParaChat : undefined}
             />
+            <ChatEnviarDocumentoDialog documento={docParaChat} onFechar={() => setDocParaChat(null)}
+              onAbrirChat={variant === 'modal' ? onClose : undefined} />
           </div>
         </TabsContent>
         </div>

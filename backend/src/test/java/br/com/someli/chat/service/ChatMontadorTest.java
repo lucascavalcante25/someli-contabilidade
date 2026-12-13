@@ -31,12 +31,14 @@ class ChatMontadorTest {
     @Mock private ChatReciboRepository reciboRepository;
     @Mock private ChatMensagemRepository mensagemRepository;
     @Mock private ChatReacaoRepository reacaoRepository;
+    @Mock private br.com.someli.chat.repository.ChatAnexoRepository anexoRepository;
+    @Mock private br.com.someli.repository.ClienteRepository clienteRepository;
 
     private ChatMontador montador;
 
     @BeforeEach
     void setUp() {
-        montador = new ChatMontador(usuarioRepository, reciboRepository, mensagemRepository, reacaoRepository);
+        montador = new ChatMontador(usuarioRepository, reciboRepository, mensagemRepository, reacaoRepository, anexoRepository, clienteRepository);
         when(usuarioRepository.findAllById(anyCollection())).thenReturn(List.of(usuario(1L, "Ana"), usuario(2L, "Bruno")));
     }
 
@@ -95,5 +97,21 @@ class ChatMontadorTest {
         m.setTexto(texto);
         m.setEnviadaEm(Instant.parse("2026-12-11T15:30:00Z"));
         return m;
+    }
+
+    @Test
+    void mensagemApagada_naoMostraOCliente() {
+        ChatMensagem m = msg(5L, 1L, null);
+        m.setClienteId(77L);
+        m.setApagadaEm(java.time.Instant.now());
+        assertThat(montador.mensagem(1L, m).cliente()).isNull();
+    }
+
+    @Test
+    void clienteApagadoDoCadastro_naoQuebraAMensagem() {
+        ChatMensagem m = msg(5L, 1L, "oi");
+        m.setClienteId(77L);
+        when(clienteRepository.findAllById(anyCollection())).thenReturn(List.of());
+        assertThat(montador.mensagem(1L, m).cliente()).isNull();
     }
 }

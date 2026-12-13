@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, Eye, File, FileSpreadsheet, FileText, Image, Trash2 } from 'lucide-react';
+import { Download, Eye, File, FileSpreadsheet, FileText, Image, MessageCircle, Trash2 } from 'lucide-react';
 import HintTooltip from '@/components/shared/HintTooltip';
 import DocumentoPreviaDialog from '@/components/clientes/DocumentoPreviaDialog';
 
@@ -17,6 +17,8 @@ interface DocumentosTabelaProps {
   documentos: DocumentoDoCliente[];
   onBaixar: (doc: DocumentoDoCliente) => void;
   onExcluir: (docId: number) => void;
+  /** Só vem quando a pessoa usa o chat. */
+  onEnviarNoChat?: (doc: DocumentoDoCliente) => void;
 }
 
 function iconeDoArquivo(nome: string) {
@@ -35,7 +37,7 @@ function formatarDataHora(value: string) {
 }
 
 /** Tabela da aba Docs: visualizar (olho), baixar e excluir cada arquivo. */
-export default function DocumentosTabela({ clienteId, documentos, onBaixar, onExcluir }: DocumentosTabelaProps) {
+export default function DocumentosTabela({ clienteId, documentos, onBaixar, onExcluir, onEnviarNoChat }: DocumentosTabelaProps) {
   const [emPrevia, setEmPrevia] = useState<DocumentoDoCliente | null>(null);
 
   return (
@@ -111,6 +113,18 @@ export default function DocumentosTabela({ clienteId, documentos, onBaixar, onEx
                           <Download size={14} />
                         </button>
                       </HintTooltip>
+                      {onEnviarNoChat && (
+                        <HintTooltip content="Enviar no chat">
+                          <button
+                            type="button"
+                            onClick={() => onEnviarNoChat(doc)}
+                            className="p-1.5 rounded hover:bg-primary/10 text-muted-foreground hover:text-primary"
+                            aria-label={`Enviar ${doc.nomeArquivo} no chat`}
+                          >
+                            <MessageCircle size={14} />
+                          </button>
+                        </HintTooltip>
+                      )}
                       <HintTooltip content="Excluir documento">
                         <button
                           type="button"

@@ -37,6 +37,7 @@ public class ChatMensagemAcoesService {
     private final ChatPublicador publicador;
     private final ChatMontador montador;
     private final ChatRateLimiter rateLimiter;
+    private final ChatAnexoService anexoService;
     private final Clock clock;
     private final int editarAteMinutos;
 
@@ -46,6 +47,7 @@ public class ChatMensagemAcoesService {
                                     ChatPublicador publicador,
                                     ChatMontador montador,
                                     ChatRateLimiter rateLimiter,
+                                    ChatAnexoService anexoService,
                                     Clock clock,
                                     @Value("${app.chat.editar-ate-minutos:15}") int editarAteMinutos) {
         this.acesso = acesso;
@@ -54,6 +56,7 @@ public class ChatMensagemAcoesService {
         this.publicador = publicador;
         this.montador = montador;
         this.rateLimiter = rateLimiter;
+        this.anexoService = anexoService;
         this.clock = clock;
         this.editarAteMinutos = editarAteMinutos;
     }
@@ -117,6 +120,9 @@ public class ChatMensagemAcoesService {
         m.setTexto(null);
         mensagemRepository.save(m);
         reacaoRepository.deleteByMensagemId(m.getId());
+        if (ChatMensagem.ANEXO.equals(m.getTipo())) {
+            anexoService.aoApagar(m);
+        }
         return publicador.atualizada(m, eu.getId());
     }
 
@@ -135,10 +141,14 @@ public class ChatMensagemAcoesService {
             ChatMensagem nova = new ChatMensagem();
             nova.setConversaId(destino);
             nova.setRemetenteId(eu.getId());
-            nova.setTipo(ChatMensagem.TEXTO);
+            boolean anexo = ChatMensagem.ANEXO.equals(original.getTipo());
+            nova.setTipo(anexo ? ChatMensagem.ANEXO : ChatMensagem.TEXTO);
             nova.setTexto(original.getTexto());
             nova.setEncaminhada(true);
-            saida.add(publicador.publicar(nova));
+            nova.setClienteId(original.getClienteId());
+            saida.add(anexo
+                    ? publicador.publicar(nova, salva -> anexoService.copiar(original, salva))
+                    : publicador.publicar(nova));
         }
         return saida;
     }

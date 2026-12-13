@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Grava uma mensagem nova e avisa os participantes; avisa também quando uma mensagem muda
@@ -49,11 +50,17 @@ public class ChatPublicador {
 
     /** Devolve a mensagem como o remetente a vê (status ENVIADA, ou nulo se for de sistema). */
     public ChatMensagemDTO publicar(ChatMensagem m) {
+        return publicar(m, salva -> { });
+    }
+
+    /** aposGravar roda com a mensagem já com id e antes do aviso (ex.: gravar o anexo dela). */
+    public ChatMensagemDTO publicar(ChatMensagem m, Consumer<ChatMensagem> aposGravar) {
         Instant agora = Instant.now(clock);
         if (m.getEnviadaEm() == null) {
             m.setEnviadaEm(agora);
         }
         ChatMensagem salva = mensagemRepository.save(m);
+        aposGravar.accept(salva);
         boolean sistema = ChatMensagem.SISTEMA.equals(salva.getTipo());
 
         List<ChatParticipante> participantes = participanteRepository.findByConversaIdAndSaiuEmIsNull(salva.getConversaId());

@@ -16,6 +16,7 @@ public class ChatMensagem {
 
     public static final String TEXTO = "TEXTO";
     public static final String SISTEMA = "SISTEMA";
+    public static final String ANEXO = "ANEXO";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -39,11 +40,16 @@ public class ChatMensagem {
     @Column(nullable = false)
     private Boolean encaminhada = Boolean.FALSE;
 
+    /** Cliente citado com # ou dono do documento enviado da aba Docs. */
     @Column(name = "cliente_id")
     private Long clienteId;
 
     @Column(name = "documento_id")
     private Long documentoId;
+
+    /** Ids dos mencionados com @, separados por vírgula. */
+    @Column(name = "mencoes", length = 500)
+    private String mencoes;
 
     @Column(name = "id_envio", length = 40)
     private String idEnvio;
@@ -88,6 +94,19 @@ public class ChatMensagem {
     public void setClienteId(Long clienteId) { this.clienteId = clienteId; }
     public Long getDocumentoId() { return documentoId; }
     public void setDocumentoId(Long documentoId) { this.documentoId = documentoId; }
+    public String getMencoes() { return mencoes; }
+    public void setMencoes(String mencoes) { this.mencoes = mencoes; }
+
+    public java.util.List<Long> getMencaoIds() {
+        if (mencoes == null || mencoes.isBlank()) return java.util.List.of();
+        return java.util.Arrays.stream(mencoes.split(",")).map(String::trim).filter(s -> !s.isEmpty())
+                .map(Long::valueOf).toList();
+    }
+
+    public void setMencaoIds(java.util.Collection<Long> ids) {
+        this.mencoes = ids == null || ids.isEmpty() ? null
+                : ids.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
+    }
     public String getIdEnvio() { return idEnvio; }
     public void setIdEnvio(String idEnvio) { this.idEnvio = idEnvio; }
     public Instant getEnviadaEm() { return enviadaEm; }

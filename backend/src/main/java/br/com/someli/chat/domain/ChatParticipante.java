@@ -45,6 +45,14 @@ public class ChatParticipante {
     @Column(name = "saiu_em")
     private Instant saiuEm;
 
+    /** Conversa fixada no topo da lista desta pessoa. */
+    @Column(name = "fixada_em")
+    private Instant fixadaEm;
+
+    /** Conversa arquivada por esta pessoa (sai da lista principal). */
+    @Column(name = "arquivada_em")
+    private Instant arquivadaEm;
+
     public ChatParticipante() {
     }
 
@@ -82,4 +90,8 @@ public class ChatParticipante {
     public void setEntrouEm(Instant entrouEm) { this.entrouEm = entrouEm; }
     public Instant getSaiuEm() { return saiuEm; }
     public void setSaiuEm(Instant saiuEm) { this.saiuEm = saiuEm; }
+    public Instant getFixadaEm() { return fixadaEm; }
+    public void setFixadaEm(Instant fixadaEm) { this.fixadaEm = fixadaEm; }
+    public Instant getArquivadaEm() { return arquivadaEm; }
+    public void setArquivadaEm(Instant arquivadaEm) { this.arquivadaEm = arquivadaEm; }
 }

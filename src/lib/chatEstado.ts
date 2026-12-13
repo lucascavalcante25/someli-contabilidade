@@ -1,3 +1,4 @@
+import { rotuloAnexo, type ChatAnexo } from './chatAnexos';
 /** Estado do chat no navegador: funções puras, testadas sem React. */
 
 export type StatusVisivel = 'DISPONIVEL' | 'OCUPADO' | 'AUSENTE' | 'OFFLINE';
@@ -32,6 +33,11 @@ export interface ChatResposta {
   apagada: boolean;
 }
 
+export interface ChatClienteRef {
+  id: number;
+  nome: string;
+}
+
 export interface ChatMensagem {
   id: number;
   conversaId: number;
@@ -49,8 +55,16 @@ export interface ChatMensagem {
   respostaA: ChatResposta | null;
   encaminhada: boolean;
   reacoes: ChatReacao[];
+  /** Só em mensagens do tipo ANEXO; null se o arquivo foi apagado pelo tempo de guarda. */
+  anexo: ChatAnexo | null;
+  /** Cliente citado com # ou dono do documento enviado da aba Docs. */
+  cliente: ChatClienteRef | null;
+  /** Ids das pessoas mencionadas com @. */
+  mencoes: number[];
   /** Só no navegador: mensagem ainda não confirmada pelo servidor. */
   estadoLocal?: 'enviando' | 'falhou';
+  /** Só no navegador: endereço local do arquivo enquanto ele sobe (mostra a foto/áudio na hora). */
+  urlLocal?: string;
 }
 
 export interface ChatConversa {
@@ -65,6 +79,19 @@ export interface ChatConversa {
   primeiraNaoLidaId: number | null;
   silenciadoAte: string | null;
   ultimaMensagemEm: string | null;
+  /** Fixada no topo da minha lista (só para mim). */
+  fixada: boolean;
+  /** Arquivada por mim: sai da lista principal. */
+  arquivada: boolean;
+  /** Mensagem fixada no topo da conversa (para todos). */
+  mensagemFixada: ChatResposta | null;
+}
+
+export interface ChatPreferencias {
+  conversaId: number;
+  silenciadoAte: string | null;
+  fixada: boolean;
+  arquivada: boolean;
 }
 
 export interface Digitando {
@@ -100,6 +127,7 @@ export type ChatAcao =
   | { tipo: 'MENSAGENS'; conversaId: number; mensagens: ChatMensagem[]; modo: 'recentes' | 'antigas' | 'novas' | 'contexto'; temMais: boolean; temMaisNovas?: boolean }
   | { tipo: 'MENSAGEM_ATUALIZADA'; mensagem: ChatMensagem }
   | { tipo: 'CONVERSA_REMOVIDA'; conversaId: number }
+  | { tipo: 'PREFERENCIAS'; preferencias: ChatPreferencias }
   | { tipo: 'ENVIANDO'; mensagem: ChatMensagem }
   | { tipo: 'FALHOU'; conversaId: number; idEnvio: string }
   | { tipo: 'MENSAGEM_NOVA'; mensagem: ChatMensagem; euId: number; aberta: boolean }
@@ -116,6 +144,7 @@ const PESO: Record<StatusEntrega, number> = { ENVIADA: 1, ENTREGUE: 2, LIDA: 3 }
 function ordenar(conversas: Record<number, ChatConversa>): number[] {
   return Object.values(conversas)
     .sort((a, b) => {
+      if (!!a.fixada !== !!b.fixada) return a.fixada ? -1 : 1;
       const ta = a.ultimaMensagemEm ? Date.parse(a.ultimaMensagemEm) : 0;
       const tb = b.ultimaMensagemEm ? Date.parse(b.ultimaMensagemEm) : 0;
       return tb - ta || b.id - a.id;
@@ -178,10 +207,22 @@ export function chatReducer(s: ChatEstado, a: ChatAcao): ChatEstado {
         x.id === m.id ? { ...m, status: x.status ?? m.status, estadoLocal: x.estadoLocal } : x;
       const mensagens = atuais ? { ...s.mensagens, [m.conversaId]: atuais.map(trocar) } : s.mensagens;
       const conversa = s.conversas[m.conversaId];
-      const conversas = conversa?.ultimaMensagem?.id === m.id
-        ? { ...s.conversas, [m.conversaId]: { ...conversa, ultimaMensagem: trocar(conversa.ultimaMensagem) } }
-        : s.conversas;
+      if (!conversa) return { ...s, mensagens };
+      let nova = conversa;
+      if (conversa.ultimaMensagem?.id === m.id) nova = { ...nova, ultimaMensagem: trocar(conversa.ultimaMensagem) };
+      if (conversa.mensagemFixada?.id === m.id) {
+        // Apagada sai do topo; editada atualiza o texto do topo.
+        nova = { ...nova, mensagemFixada: m.apagada ? null : { ...conversa.mensagemFixada, texto: m.texto ?? conversa.mensagemFixada.texto } };
+      }
+      const conversas = nova === conversa ? s.conversas : { ...s.conversas, [m.conversaId]: nova };
       return { ...s, mensagens, conversas };
+    }
+    case 'PREFERENCIAS': {
+      const { conversaId, ...resto } = a.preferencias;
+      const atual = s.conversas[conversaId];
+      if (!atual) return s;
+      const conversas = { ...s.conversas, [conversaId]: { ...atual, ...resto } };
+      return { ...s, conversas, ordem: ordenar(conversas) };
     }
     case 'CONVERSA_REMOVIDA': {
       const conversas = { ...s.conversas };
@@ -280,6 +321,10 @@ function pickDefinidos(existente: ChatConversa, nova: ChatConversa): Partial<Cha
     ultimaMensagemEm: nova.ultimaMensagemEm ?? existente.ultimaMensagemEm,
     naoLidas: nova.ultimaMensagem ? nova.naoLidas : existente.naoLidas,
     primeiraNaoLidaId: nova.ultimaMensagem ? nova.primeiraNaoLidaId : existente.primeiraNaoLidaId,
+    // Preferências são de cada pessoa: um aviso do grupo (renomear, fixar mensagem) não as traz.
+    silenciadoAte: existente.silenciadoAte,
+    fixada: existente.fixada,
+    arquivada: existente.arquivada,
   };
 }
 
@@ -303,7 +348,12 @@ export function tituloConversa(c: ChatConversa, euId: number | undefined): strin
 export function previaMensagem(m: ChatMensagem, euId: number | undefined, ehGrupo: boolean): string {
   if (m.apagada) return 'Mensagem apagada';
   if (m.tipo === 'SISTEMA') return m.texto ?? '';
-  const texto = m.texto ?? '';
+  let texto = m.texto ?? '';
+  if (m.tipo === 'ANEXO') {
+    const rotulo = rotuloAnexo(m.anexo);
+    // Com legenda: só o ícone e a legenda ("📷 segue"); sem legenda: o rótulo inteiro.
+    texto = texto ? `${rotulo.split(' ')[0]} ${texto}` : rotulo;
+  }
   if (m.remetenteId === euId) return `Você: ${texto}`;
   return ehGrupo ? `${m.remetenteNome.split(' ')[0]}: ${texto}` : texto;
 }

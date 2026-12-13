@@ -26,13 +26,14 @@ class ChatAcessoTest {
     @Mock private AuthorizationService authorizationService;
     @Mock private UsuarioRepository usuarioRepository;
     @Mock private ChatParticipanteRepository participanteRepository;
+    @Mock private br.com.someli.repository.ClienteRepository clienteRepository;
 
     private ChatAcesso acesso;
     private Usuario ana;
 
     @BeforeEach
     void setUp() {
-        acesso = new ChatAcesso(authorizationService, usuarioRepository, participanteRepository);
+        acesso = new ChatAcesso(authorizationService, usuarioRepository, participanteRepository, clienteRepository);
         ana = usuario(3L, "Ana");
     }
 
@@ -96,5 +97,28 @@ class ChatAcessoTest {
         u.setAtivo(true);
         u.setTipoUsuario("INTERNO");
         return u;
+    }
+
+    @Test
+    void exigirCliente_semAlcada_recusa_semRevelarSeExiste() {
+        org.mockito.Mockito.doThrow(new AcessoNegadoException("Sem alçada sobre este cliente"))
+                .when(authorizationService).requireCompanyAccess(77L);
+        assertThatThrownBy(() -> acesso.exigirCliente(77L)).isInstanceOf(AcessoNegadoException.class);
+        org.mockito.Mockito.verifyNoInteractions(clienteRepository);
+    }
+
+    @Test
+    void exigirCliente_inexistente_recusa() {
+        when(clienteRepository.existsById(77L)).thenReturn(false);
+        assertThatThrownBy(() -> acesso.exigirCliente(77L))
+                .isInstanceOf(br.com.someli.exception.RegraNegocioException.class)
+                .hasMessage("Cliente não encontrado");
+    }
+
+    @Test
+    void exigirCliente_comAlcada_passa() {
+        when(clienteRepository.existsById(77L)).thenReturn(true);
+        acesso.exigirCliente(77L);
+        org.mockito.Mockito.verify(authorizationService).requireCompanyAccess(77L);
     }
 }
