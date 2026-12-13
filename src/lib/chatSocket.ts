@@ -14,6 +14,7 @@ export interface EventoChat {
     | 'CONVERSA_REMOVIDA'
     | 'CONVERSAS_MUDARAM'
     | 'MENSAGEM_FIXADA'
+    | 'CONVERSA_LIMPA'
     | 'PREFERENCIAS';
   dados: unknown;
 }

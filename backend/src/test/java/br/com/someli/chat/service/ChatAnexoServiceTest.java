@@ -75,6 +75,7 @@ class ChatAnexoServiceTest {
     @Mock private ChatRateLimiter rateLimiter;
     @Mock private br.com.someli.repository.ClienteDocumentoRepository documentoRepository;
     @Mock private br.com.someli.service.ClienteDocumentoService documentoService;
+    @Mock private ChatHistoricoRegistro historico;
 
     private ChatAnexoService service;
     private ChatArquivos arquivos;
@@ -90,7 +91,7 @@ class ChatAnexoServiceTest {
         ChatPublicador publicador = new ChatPublicador(participanteRepository, reciboRepository, mensagemRepository,
                 conversaRepository, notificador, montador, clock);
         service = new ChatAnexoService(acesso, mensagemRepository, anexoRepository, arquivos, publicador, montador,
-                rateLimiter, documentoRepository, documentoService, clock);
+                rateLimiter, documentoRepository, documentoService, historico, clock);
 
         Usuario ana = usuario(1L, "Ana");
         when(acesso.usuarioAtual()).thenReturn(ana);
@@ -265,7 +266,7 @@ class ChatAnexoServiceTest {
     }
 
     @Test
-    void aoApagar_removeRegistroEArquivo() throws Exception {
+    void aoApagar_tiraDaConversa_masGuardaOArquivoParaOAdministrador() throws Exception {
         ChatMensagemDTO dto = service.enviar(10L, png(), "a.png", null, null, null, null);
         ChatAnexo a = anexosGravados.get(0);
         Path arquivo = arquivos.caminho(10L, a.getNomeGerado()).orElseThrow();
@@ -273,7 +274,8 @@ class ChatAnexoServiceTest {
         service.aoApagar(mensagensGravadas.get(0));
 
         verify(anexoRepository).deleteAll(List.of(a));
-        assertThat(Files.exists(arquivo)).isFalse();
+        verify(historico).anexoApagado(a, 1L);
+        assertThat(Files.exists(arquivo)).isTrue();
         assertThat(dto.id()).isNotNull();
     }
 
@@ -365,5 +367,28 @@ class ChatAnexoServiceTest {
         assertThatThrownBy(() -> service.enviarDocumento(10L, 30L, "d6", null))
                 .isInstanceOf(RegraNegocioException.class)
                 .hasMessageContaining("no máximo 1 MB");
+    }
+
+    @Test
+    void galeria_naoMostraAnexosDeMensagensLimpas() {
+        br.com.someli.chat.domain.ChatParticipante minha =
+                new br.com.someli.chat.domain.ChatParticipante(10L, 1L, br.com.someli.chat.domain.ChatParticipante.MEMBRO);
+        minha.setLimpaAteId(100L);
+        when(acesso.exigirParticipante(10L, 1L)).thenReturn(minha);
+        ChatAnexo velho = new ChatAnexo();
+        velho.setId(1L);
+        velho.setMensagemId(100L);
+        velho.setNomeOriginal("velho.pdf");
+        velho.setTamanho(10L);
+        velho.setTipo("application/pdf");
+        ChatAnexo novo = new ChatAnexo();
+        novo.setId(2L);
+        novo.setMensagemId(101L);
+        novo.setNomeOriginal("novo.pdf");
+        novo.setTamanho(10L);
+        novo.setTipo("application/pdf");
+        when(anexoRepository.galeria(eq(10L), any())).thenReturn(List.of(novo, velho));
+
+        assertThat(service.galeria(10L)).extracting(br.com.someli.chat.dto.ChatAnexoDTO::id).containsExactly(2L);
     }
 }

@@ -42,7 +42,7 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
   const navigate = useNavigate();
   const {
     estado, usuarios, carregarMensagens, carregarAntigas, carregarNovas, enviar, tentarDeNovo, marcarLida, avisarDigitando,
-    reagir, editar, apagar, irParaMensagem, alvo, enviarAnexo, progresso, setPainelAberto, preferencias, fixarMensagem,
+    reagir, editar, apagar, irParaMensagem, alvo, enviarAnexo, progresso, setPainelAberto, preferencias, limparConversa, fixarMensagem,
     favoritas, favoritar,
   } = useChat();
   const conversa = estado.conversas[conversaId];
@@ -348,6 +348,7 @@ export default function ChatConversa({ conversaId, onVoltar }: Props) {
         onInfo={() => setInfoAberta(true)}
         onGaleria={() => setGaleriaAberta(true)}
         onPreferencias={preferencias}
+        onLimpar={limparConversa}
       />
       {conversa?.mensagemFixada && (
         <ChatMensagemFixadaBarra fixada={conversa.mensagemFixada} euId={user?.id}

@@ -19,6 +19,14 @@ public interface ChatMensagemRepository extends JpaRepository<ChatMensagem, Long
 
     List<ChatMensagem> findByConversaIdAndIdLessThanOrderByIdDesc(Long conversaId, Long antesDe, Pageable pageable);
 
+    Optional<ChatMensagem> findTopByConversaIdOrderByIdDesc(Long conversaId);
+
+    /** Depois de limpar: só o que veio depois do ponto limpo. */
+    List<ChatMensagem> findByConversaIdAndIdGreaterThanOrderByIdDesc(Long conversaId, Long depoisDe, Pageable pageable);
+
+    List<ChatMensagem> findByConversaIdAndIdGreaterThanAndIdLessThanOrderByIdDesc(Long conversaId, Long depoisDe,
+                                                                               Long antesDe, Pageable pageable);
+
     List<ChatMensagem> findByConversaIdAndIdLessThanEqualOrderByIdDesc(Long conversaId, Long ateId, Pageable pageable);
 
     /** Busca por texto (padrão já com curingas escapados), da mais nova para a mais antiga. */

@@ -106,6 +106,9 @@ export const chatApi = {
   preferencias: (conversaId: number, p: { silenciar?: OpcaoSilenciar; fixada?: boolean; arquivada?: boolean }) =>
     chamar<ChatPreferencias>(`/chat/conversas/${conversaId}/preferencias`, { method: 'PUT', body: JSON.stringify(p) }),
   /** null desafixa. */
+  /** Só para mim: limpar esconde o histórico; apagar também tira da lista. */
+  limparConversa: (conversaId: number, apagar: boolean) =>
+    chamar<void>(`/chat/conversas/${conversaId}/${apagar ? 'apagar' : 'limpar'}`, { method: 'POST' }),
   fixarMensagem: (conversaId: number, mensagemId: number | null) =>
     chamar<void>(`/chat/conversas/${conversaId}/mensagem-fixada`, { method: 'PUT', body: JSON.stringify({ mensagemId }) }),
   favoritar: (mensagemId: number) =>

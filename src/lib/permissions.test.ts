@@ -42,7 +42,7 @@ const CODIGOS_DO_BANCO = [
   'USUARIOS_EDITAR', 'USUARIOS_DESATIVAR', 'USUARIOS_PERMISSOES', 'RELATORIOS_OPERACIONAIS',
   'RELATORIOS_FINANCEIROS', 'RELATORIOS_EXPORTAR', 'ADMINISTRACAO_VISUALIZAR', 'ALCADA_GLOBAL',
   'ALCADA_SETOR', 'VISAO_GERENCIAL', 'CERTIFICADO_A1_GERENCIAR',
-  'CLIENTE_ACESSOS_VER', 'CLIENTE_ACESSOS_EDITAR', 'SIMULADOR_RTC_USAR',
+  'CLIENTE_ACESSOS_VER', 'CLIENTE_ACESSOS_EDITAR', 'SIMULADOR_RTC_USAR', 'CHAT_USAR', 'CHAT_ARQUIVO_VER',
 ];
 
 describe('textos de permissões', () => {
@@ -68,5 +68,12 @@ describe('textos de permissões', () => {
     expect(formatarPerfil('SUPERVISOR_FISCAL')).toBe('Supervisor fiscal');
     expect(formatarPerfil('ADMIN')).toBe('Administrador');
     expect(formatarPerfil('SOCIO')).toBe('Sócio');
+  });
+});
+
+describe('arquivo do chat', () => {
+  it('só abre com CHAT_ARQUIVO_VER', () => {
+    expect(canAccessModule([Permissoes.CHAT_USAR, 'ADMINISTRACAO_VISUALIZAR'], 'CHAT_ARQUIVO')).toBe(false);
+    expect(canAccessModule([Permissoes.CHAT_ARQUIVO_VER], 'CHAT_ARQUIVO')).toBe(true);
   });
 });

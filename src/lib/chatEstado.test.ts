@@ -238,4 +238,16 @@ describe('fase 5: fixar, arquivar e silenciar', () => {
     s = chatReducer(s, { tipo: 'MENSAGEM_ATUALIZADA', mensagem: msg(7, { conversaId: 1, texto: null, apagada: true }) });
     expect(s.conversas[1].mensagemFixada).toBeNull();
   });
+
+  it('limpar esvazia as mensagens e o resumo; apagar tira a conversa da lista', () => {
+    let s = chatReducer(estadoInicial, { tipo: 'CONVERSAS', conversas: [conversa(1, { naoLidas: 2, primeiraNaoLidaId: 7 }), conversa(2)] });
+    s = chatReducer(s, { tipo: 'MENSAGENS', conversaId: 1, mensagens: [msg(7, { conversaId: 1 })], modo: 'recentes', temMais: true });
+    s = chatReducer(s, { tipo: 'CONVERSA_LIMPA', conversaId: 1, apagada: false });
+    expect(s.mensagens[1]).toEqual([]);
+    expect(s.temMais[1]).toBe(false);
+    expect(s.conversas[1]).toMatchObject({ ultimaMensagem: null, naoLidas: 0, primeiraNaoLidaId: null, mensagemFixada: null });
+    s = chatReducer(s, { tipo: 'CONVERSA_LIMPA', conversaId: 2, apagada: true });
+    expect(s.conversas[2]).toBeUndefined();
+    expect(s.ordem).toEqual([1]);
+  });
 });

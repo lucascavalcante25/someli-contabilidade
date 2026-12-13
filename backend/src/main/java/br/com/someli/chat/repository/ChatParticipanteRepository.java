@@ -22,5 +22,7 @@ public interface ChatParticipanteRepository extends JpaRepository<ChatParticipan
 
     List<ChatParticipante> findByConversaIdAndSaiuEmIsNull(Long conversaId);
 
+    List<ChatParticipante> findByConversaIdIn(Collection<Long> conversaIds);
+
     List<ChatParticipante> findByConversaIdInAndSaiuEmIsNull(Collection<Long> conversaIds);
 }

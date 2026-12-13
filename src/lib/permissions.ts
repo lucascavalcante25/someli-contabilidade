@@ -29,6 +29,7 @@ export const Permissoes = {
   VISAO_GERENCIAL: 'VISAO_GERENCIAL',
   SIMULADOR_RTC_USAR: 'SIMULADOR_RTC_USAR',
   CHAT_USAR: 'CHAT_USAR',
+  CHAT_ARQUIVO_VER: 'CHAT_ARQUIVO_VER',
   ALCADA_GLOBAL: 'ALCADA_GLOBAL',
 } as const;
 
@@ -40,6 +41,10 @@ const PERMISSAO_TEXTOS: Record<string, { titulo: string; ajuda: string }> = {
   VISAO_GERENCIAL: { titulo: 'Visualizar indicadores gerenciais', ajuda: 'Mostra os indicadores gerenciais no Meu Trabalho.' },
   SIMULADOR_RTC_USAR: { titulo: 'Usar o simulador CBS/IBS', ajuda: 'Simula CBS, IBS e IS com a calculadora da Receita e salva cenários dos clientes da sua alçada.' },
   CHAT_USAR: { titulo: 'Usar o chat interno', ajuda: 'Conversa com a equipe pela barra lateral do chat.' },
+  CHAT_ARQUIVO_VER: {
+    titulo: 'Ver o arquivo do chat',
+    ajuda: 'Lê todas as conversas da equipe, inclusive as limpas ou apagadas, textos editados e arquivos apagados. Cada consulta fica na auditoria. Informação sensível.',
+  },
   CONSULTAS_VISUALIZAR: { titulo: 'Acessar consultas', ajuda: 'Acessa as consultas de CNPJ, inscrição estadual, CEP e feriados.' },
   ADMINISTRACAO_VISUALIZAR: { titulo: 'Acessar administração', ajuda: 'Libera telas e ações administrativas do sistema.' },
   ALCADA_GLOBAL: { titulo: 'Acessar todos os clientes', ajuda: 'Vê e opera todos os clientes, sem restrição de carteira.' },
@@ -157,6 +162,8 @@ export function canAccessModule(permissoes: string[] | undefined | null, modulo:
         || hasPermission(permissoes, Permissoes.OBRIGACOES_VISUALIZAR);
     case 'USUARIOS':
       return hasPermission(permissoes, Permissoes.USUARIOS_VISUALIZAR);
+    case 'CHAT_ARQUIVO':
+      return hasPermission(permissoes, Permissoes.CHAT_ARQUIVO_VER);
     default:
       return false;
   }

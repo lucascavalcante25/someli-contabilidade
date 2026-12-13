@@ -6,7 +6,7 @@ import ChatAvatar from './ChatAvatar';
 import ChatOpcoesConversa from './ChatOpcoesConversa';
 
 export default function ChatConversaCabecalho({
-  conversa, euId, outro, status, linhaStatus, digitando, onVoltar, onInfo, onGaleria, onPreferencias,
+  conversa, euId, outro, status, linhaStatus, digitando, onVoltar, onInfo, onGaleria, onPreferencias, onLimpar,
 }: {
   conversa: ChatConversa | undefined;
   euId?: number;
@@ -18,6 +18,7 @@ export default function ChatConversaCabecalho({
   onInfo: () => void;
   onGaleria: () => void;
   onPreferencias: (conversaId: number, p: { silenciar?: OpcaoSilenciar; fixada?: boolean; arquivada?: boolean }) => Promise<void>;
+  onLimpar: (conversaId: number, apagar: boolean) => Promise<void>;
 }) {
   const ehGrupo = conversa?.tipo === 'GRUPO';
   return (
@@ -52,7 +53,7 @@ export default function ChatConversaCabecalho({
               <Info size={18} />
             </Button>
           )}
-          <ChatOpcoesConversa c={conversa} titulo={tituloConversa(conversa, euId)} onPreferencias={onPreferencias} className="h-9 w-9" />
+          <ChatOpcoesConversa c={conversa} titulo={tituloConversa(conversa, euId)} onPreferencias={onPreferencias} onLimpar={onLimpar} className="h-9 w-9" />
         </>
       )}
     </header>

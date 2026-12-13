@@ -63,6 +63,7 @@ class ChatMensagemAcoesServiceTest {
     @Mock private ChatNotificador notificador;
     @Mock private ChatRateLimiter rateLimiter;
     @Mock private ChatAnexoService anexoService;
+    @Mock private ChatHistoricoRegistro historico;
 
     private ChatMensagemAcoesService service;
     private Usuario ana;
@@ -76,7 +77,7 @@ class ChatMensagemAcoesServiceTest {
         ChatPublicador publicador = new ChatPublicador(participanteRepository, reciboRepository, mensagemRepository,
                 conversaRepository, notificador, montador, clock);
         service = new ChatMensagemAcoesService(acesso, mensagemRepository, reacaoRepository, publicador, montador,
-                rateLimiter, anexoService, clock, 15);
+                rateLimiter, anexoService, historico, clock, 15);
         ana = usuario(1L, "Ana");
         when(acesso.usuarioAtual()).thenReturn(ana);
         when(usuarioRepository.findAllById(anyCollection())).thenReturn(List.of(ana, usuario(2L, "Bruno")));
@@ -157,6 +158,18 @@ class ChatMensagemAcoesServiceTest {
     }
 
     @Test
+    void editar_guardaOTextoAnteriorNoArquivo() {
+        service.editar(100L, "Bom dia, pessoal");
+        verify(historico).editada(minha, "Bom dia", 1L);
+    }
+
+    @Test
+    void editar_semMudanca_naoGuardaNada() {
+        service.editar(100L, "Bom dia");
+        verify(historico, never()).editada(any(), any(), anyLong());
+    }
+
+    @Test
     void editar_deOutraPessoa_nega() {
         assertThatThrownBy(() -> service.editar(101L, "mudei")).isInstanceOf(AcessoNegadoException.class);
         assertThat(dele.getTexto()).isEqualTo("Oi");
@@ -187,9 +200,16 @@ class ChatMensagemAcoesServiceTest {
     }
 
     @Test
+    void apagar_guardaOTextoNoArquivoAntesDeLimpar() {
+        service.apagar(100L);
+        verify(historico).apagada(minha, "Bom dia", 1L);
+    }
+
+    @Test
     void apagar_deOutraPessoa_nega() {
         assertThatThrownBy(() -> service.apagar(101L)).isInstanceOf(AcessoNegadoException.class);
         assertThat(dele.getApagadaEm()).isNull();
+        verify(historico, never()).apagada(any(), any(), anyLong());
     }
 
     // ------------------------------------------------------------ encaminhar

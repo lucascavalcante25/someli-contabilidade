@@ -135,7 +135,9 @@ public class ChatService {
         Map<Long, List<ChatParticipante>> participantesPorConversa = participanteRepository
                 .findByConversaIdInAndSaiuEmIsNull(ids).stream()
                 .collect(Collectors.groupingBy(ChatParticipante::getConversaId));
+        // Última mensagem só se a pessoa ainda a vê (não limpou). Apagada sem mensagem nova sai da lista.
         Map<Long, ChatMensagem> ultimas = mensagemRepository.findUltimasPorConversa(ids).stream()
+                .filter(m -> minhaParticipacao.get(m.getConversaId()).ve(m.getId()))
                 .collect(Collectors.toMap(ChatMensagem::getConversaId, Function.identity()));
         Map<Long, Object[]> naoLidas = new HashMap<>();
         for (Object[] linha : reciboRepository.contarNaoLidasPorConversa(eu.getId())) {
@@ -150,6 +152,7 @@ public class ChatService {
                 .collect(Collectors.toMap(ChatMensagemDTO::conversaId, Function.identity()));
 
         return conversas.stream()
+                .filter(c -> !minhaParticipacao.get(c.getId()).isEscondida() || ultimas.containsKey(c.getId()))
                 .map(c -> {
                     Object[] nl = naoLidas.get(c.getId());
                     return montador.conversa(c, participantesPorConversa.getOrDefault(c.getId(), List.of()), usuarios,
@@ -186,6 +189,13 @@ public class ChatService {
                     new ChatParticipante(salva.getId(), outroId, ChatParticipante.MEMBRO)));
             return salva;
         });
+        // Abrir de novo uma conversa que a pessoa apagou a traz de volta para a lista (vazia).
+        participanteRepository.findByConversaIdAndUsuarioIdAndSaiuEmIsNull(conversa.getId(), eu.getId())
+                .filter(ChatParticipante::isEscondida)
+                .ifPresent(minha -> {
+                    minha.setEscondida(false);
+                    participanteRepository.save(minha);
+                });
         Map<Long, Usuario> usuarios = new HashMap<>();
         usuarios.put(eu.getId(), eu);
         usuarios.put(outro.getId(), outro);
@@ -205,17 +215,27 @@ public class ChatService {
     @Transactional
     public List<ChatMensagemDTO> historico(Long conversaId, Long antesDe, Long depoisDe, Integer limite) {
         Usuario eu = acesso.usuarioAtual();
-        acesso.exigirParticipante(conversaId, eu.getId());
+        ChatParticipante minha = acesso.exigirParticipante(conversaId, eu.getId());
+        Long limpa = minha == null ? null : minha.getLimpaAteId();
         int tamanho = limite == null || limite <= 0 ? LIMITE_PADRAO : Math.min(limite, LIMITE_MAXIMO);
         PageRequest pagina = PageRequest.of(0, tamanho);
 
         List<ChatMensagem> mensagens;
         if (depoisDe != null) {
-            mensagens = mensagemRepository.findByConversaIdAndIdGreaterThanOrderByIdAsc(conversaId, depoisDe, pagina);
+            long desde = limpa == null ? depoisDe : Math.max(depoisDe, limpa);
+            mensagens = mensagemRepository.findByConversaIdAndIdGreaterThanOrderByIdAsc(conversaId, desde, pagina);
         } else {
-            List<ChatMensagem> desc = antesDe != null
-                    ? mensagemRepository.findByConversaIdAndIdLessThanOrderByIdDesc(conversaId, antesDe, pagina)
-                    : mensagemRepository.findByConversaIdOrderByIdDesc(conversaId, pagina);
+            List<ChatMensagem> desc;
+            if (limpa != null) {
+                // Limpou a conversa: nunca devolve o que ficou para trás do ponto limpo.
+                desc = antesDe != null
+                        ? mensagemRepository.findByConversaIdAndIdGreaterThanAndIdLessThanOrderByIdDesc(conversaId, limpa, antesDe, pagina)
+                        : mensagemRepository.findByConversaIdAndIdGreaterThanOrderByIdDesc(conversaId, limpa, pagina);
+            } else {
+                desc = antesDe != null
+                        ? mensagemRepository.findByConversaIdAndIdLessThanOrderByIdDesc(conversaId, antesDe, pagina)
+                        : mensagemRepository.findByConversaIdOrderByIdDesc(conversaId, pagina);
+            }
             mensagens = new ArrayList<>(desc);
             mensagens.sort(Comparator.comparing(ChatMensagem::getId));
         }
@@ -238,11 +258,14 @@ public class ChatService {
     @Transactional
     public List<ChatMensagemDTO> historicoAoRedor(Long conversaId, Long mensagemId) {
         Usuario eu = acesso.usuarioAtual();
-        acesso.exigirParticipante(conversaId, eu.getId());
+        ChatParticipante minha = acesso.exigirParticipante(conversaId, eu.getId());
         List<ChatMensagem> mensagens = new ArrayList<>(mensagemRepository
                 .findByConversaIdAndIdLessThanEqualOrderByIdDesc(conversaId, mensagemId, PageRequest.of(0, CONTEXTO + 1)));
         mensagens.addAll(mensagemRepository
                 .findByConversaIdAndIdGreaterThanOrderByIdAsc(conversaId, mensagemId, PageRequest.of(0, CONTEXTO)));
+        if (minha != null) {
+            mensagens.removeIf(m -> !minha.ve(m.getId()));
+        }
         mensagens.sort(Comparator.comparing(ChatMensagem::getId));
         List<Long> dosOutros = mensagens.stream()
                 .filter(m -> !m.getRemetenteId().equals(eu.getId()))
@@ -268,21 +291,22 @@ public class ChatService {
         if (q.length() > 100) {
             throw new RegraNegocioException("A busca tem no máximo 100 caracteres");
         }
-        Collection<Long> conversas;
+        Map<Long, ChatParticipante> minhas = new HashMap<>();
         if (conversaId != null) {
-            acesso.exigirParticipante(conversaId, eu.getId());
-            conversas = List.of(conversaId);
+            ChatParticipante p = acesso.exigirParticipante(conversaId, eu.getId());
+            minhas.put(conversaId, p == null ? new ChatParticipante(conversaId, eu.getId(), null) : p);
         } else {
-            conversas = participanteRepository.findByUsuarioIdAndSaiuEmIsNull(eu.getId()).stream()
-                    .map(ChatParticipante::getConversaId)
-                    .toList();
+            participanteRepository.findByUsuarioIdAndSaiuEmIsNull(eu.getId())
+                    .forEach(p -> minhas.put(p.getConversaId(), p));
         }
+        Collection<Long> conversas = minhas.keySet();
         if (conversas.isEmpty()) {
             return List.of();
         }
         String padrao = "%" + q.toLowerCase(java.util.Locale.ROOT)
                 .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
-        List<ChatMensagem> achadas = mensagemRepository.buscar(conversas, padrao, PageRequest.of(0, LIMITE_BUSCA));
+        List<ChatMensagem> achadas = visiveis(minhas,
+                mensagemRepository.buscar(conversas, padrao, PageRequest.of(0, LIMITE_BUSCA)));
         return montador.mensagens(eu.getId(), achadas);
     }
 
@@ -355,14 +379,24 @@ public class ChatService {
     public List<ChatMensagemDTO> mensagensDoCliente(Long clienteId) {
         Usuario eu = acesso.usuarioAtual();
         acesso.exigirCliente(clienteId);
-        List<Long> conversas = participanteRepository.findByUsuarioIdAndSaiuEmIsNull(eu.getId()).stream()
-                .map(ChatParticipante::getConversaId)
-                .toList();
-        if (conversas.isEmpty()) {
+        Map<Long, ChatParticipante> minhas = participanteRepository.findByUsuarioIdAndSaiuEmIsNull(eu.getId()).stream()
+                .collect(Collectors.toMap(ChatParticipante::getConversaId, Function.identity()));
+        if (minhas.isEmpty()) {
             return List.of();
         }
-        List<ChatMensagem> lista = mensagemRepository.doCliente(clienteId, conversas, PageRequest.of(0, LIMITE_BUSCA));
+        List<ChatMensagem> lista = visiveis(minhas,
+                mensagemRepository.doCliente(clienteId, minhas.keySet(), PageRequest.of(0, LIMITE_BUSCA)));
         return montador.mensagens(eu.getId(), lista);
+    }
+
+    /** Tira o que a pessoa limpou ("Limpar conversa" / "Apagar conversa"). */
+    static List<ChatMensagem> visiveis(Map<Long, ChatParticipante> minhas, List<ChatMensagem> mensagens) {
+        return mensagens.stream()
+                .filter(m -> {
+                    ChatParticipante p = minhas.get(m.getConversaId());
+                    return p == null || p.ve(m.getId());
+                })
+                .toList();
     }
 
     @Transactional

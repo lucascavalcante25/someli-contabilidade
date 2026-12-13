@@ -24,7 +24,7 @@ import HintTooltip from '@/components/shared/HintTooltip';
 import { cn } from '@/lib/utils';
 import { ENABLE_XML_IMPORT } from '@/lib/constants';
 import SolicitacoesDocumento from '@/components/clientes/SolicitacoesDocumento';
-import NotasFiscaisPainel from '@/components/clientes/notas/NotasFiscaisPainel';
+import NotasClienteAbas from '@/components/clientes/notas/NotasClienteAbas';
 import DocumentosTabela from '@/components/clientes/DocumentosTabela';
 import ClienteConversasChat from '@/components/chat/ClienteConversasChat';
 import ChatEnviarDocumentoDialog, { type DocumentoParaChat } from '@/components/chat/ChatEnviarDocumentoDialog';
@@ -727,7 +727,7 @@ export function ClienteDetalhePanel({
     },
     {
       value: 'notas',
-      hint: 'NFS-e por ano e mês: nota oficial em PDF, XML, certificado e busca no Portal Nacional',
+      hint: 'NFS-e do Portal Nacional e NF-e de entrada da SEFAZ, por mês',
       label: (
         <>
           <Receipt size={16} className="shrink-0" /> <span className="truncate">Notas</span>
@@ -1128,7 +1128,7 @@ export function ClienteDetalhePanel({
         </TabsContent>
 
         <TabsContent value="notas" className="mt-4 focus-visible:outline-none">
-          {id && <NotasFiscaisPainel clienteId={id} />}
+          {id && <NotasClienteAbas clienteId={id} />}
         </TabsContent>
 
         <TabsContent value="documentos" className="mt-4">

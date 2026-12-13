@@ -38,6 +38,7 @@ public class ChatMensagemAcoesService {
     private final ChatMontador montador;
     private final ChatRateLimiter rateLimiter;
     private final ChatAnexoService anexoService;
+    private final ChatHistoricoRegistro historico;
     private final Clock clock;
     private final int editarAteMinutos;
 
@@ -48,6 +49,7 @@ public class ChatMensagemAcoesService {
                                     ChatMontador montador,
                                     ChatRateLimiter rateLimiter,
                                     ChatAnexoService anexoService,
+                                    ChatHistoricoRegistro historico,
                                     Clock clock,
                                     @Value("${app.chat.editar-ate-minutos:15}") int editarAteMinutos) {
         this.acesso = acesso;
@@ -57,6 +59,7 @@ public class ChatMensagemAcoesService {
         this.montador = montador;
         this.rateLimiter = rateLimiter;
         this.anexoService = anexoService;
+        this.historico = historico;
         this.clock = clock;
         this.editarAteMinutos = editarAteMinutos;
     }
@@ -101,13 +104,17 @@ public class ChatMensagemAcoesService {
         if (novo.equals(m.getTexto())) {
             return montador.mensagem(eu.getId(), m);
         }
+        historico.editada(m, m.getTexto(), eu.getId());
         m.setTexto(novo);
         m.setEditadaEm(agora);
         mensagemRepository.save(m);
         return publicador.atualizada(m, eu.getId());
     }
 
-    /** Apaga para todos: o texto sai do banco; fica só o aviso "Mensagem apagada". */
+    /**
+     * Apaga para todos: a conversa passa a mostrar só "Mensagem apagada". O texto e o arquivo
+     * ficam guardados no arquivo do chat, que só o administrador consulta.
+     */
     @Transactional
     public ChatMensagemDTO apagar(Long mensagemId) {
         Usuario eu = acesso.usuarioAtual();
@@ -116,6 +123,7 @@ public class ChatMensagemAcoesService {
         if (m.getApagadaEm() != null) {
             return montador.mensagem(eu.getId(), m);
         }
+        historico.apagada(m, m.getTexto(), eu.getId());
         m.setApagadaEm(Instant.now(clock));
         m.setTexto(null);
         mensagemRepository.save(m);

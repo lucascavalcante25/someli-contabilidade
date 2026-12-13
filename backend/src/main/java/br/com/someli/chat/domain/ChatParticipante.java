@@ -53,6 +53,14 @@ public class ChatParticipante {
     @Column(name = "arquivada_em")
     private Instant arquivadaEm;
 
+    /** Limpar conversa: esta pessoa não vê mais as mensagens com id até este (inclusive). */
+    @Column(name = "limpa_ate_id")
+    private Long limpaAteId;
+
+    /** Apagar conversa: some da lista desta pessoa até chegar mensagem depois de limpaAteId. */
+    @Column(nullable = false)
+    private boolean escondida;
+
     public ChatParticipante() {
     }
 
@@ -94,4 +102,13 @@ public class ChatParticipante {
     public void setFixadaEm(Instant fixadaEm) { this.fixadaEm = fixadaEm; }
     public Instant getArquivadaEm() { return arquivadaEm; }
     public void setArquivadaEm(Instant arquivadaEm) { this.arquivadaEm = arquivadaEm; }
+    public Long getLimpaAteId() { return limpaAteId; }
+    public void setLimpaAteId(Long limpaAteId) { this.limpaAteId = limpaAteId; }
+    public boolean isEscondida() { return escondida; }
+    public void setEscondida(boolean escondida) { this.escondida = escondida; }
+
+    /** Esta pessoa ainda vê a mensagem? (não foi limpa por ela) */
+    public boolean ve(Long mensagemId) {
+        return limpaAteId == null || mensagemId == null || mensagemId > limpaAteId;
+    }
 }

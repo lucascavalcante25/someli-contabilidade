@@ -24,6 +24,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Preferências de cada pessoa numa conversa (silenciar, fixar, arquivar), mensagem fixada no topo
@@ -145,24 +146,23 @@ public class ChatPreferenciasService {
     @Transactional(readOnly = true)
     public List<ChatMensagemDTO> favoritas() {
         Usuario eu = acesso.usuarioAtual();
-        List<Long> conversas = minhasConversas(eu.getId());
-        if (conversas.isEmpty()) {
+        Map<Long, ChatParticipante> minhas = minhasConversas(eu.getId());
+        if (minhas.isEmpty()) {
             return List.of();
         }
-        return montador.mensagens(eu.getId(),
-                favoritaRepository.mensagensDoUsuario(eu.getId(), conversas, PageRequest.of(0, LIMITE_FAVORITAS)));
+        return montador.mensagens(eu.getId(), ChatService.visiveis(minhas,
+                favoritaRepository.mensagensDoUsuario(eu.getId(), minhas.keySet(), PageRequest.of(0, LIMITE_FAVORITAS))));
     }
 
     @Transactional(readOnly = true)
     public List<Long> idsFavoritas() {
         Usuario eu = acesso.usuarioAtual();
-        List<Long> conversas = minhasConversas(eu.getId());
-        return conversas.isEmpty() ? List.of() : favoritaRepository.idsDoUsuario(eu.getId(), conversas);
+        Map<Long, ChatParticipante> minhas = minhasConversas(eu.getId());
+        return minhas.isEmpty() ? List.of() : favoritaRepository.idsDoUsuario(eu.getId(), minhas.keySet());
     }
 
-    private List<Long> minhasConversas(Long usuarioId) {
+    private Map<Long, ChatParticipante> minhasConversas(Long usuarioId) {
         return participanteRepository.findByUsuarioIdAndSaiuEmIsNull(usuarioId).stream()
-                .map(ChatParticipante::getConversaId)
-                .toList();
+                .collect(java.util.stream.Collectors.toMap(ChatParticipante::getConversaId, p -> p));
     }
 }

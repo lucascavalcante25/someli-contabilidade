@@ -114,4 +114,28 @@ class ChatMontadorTest {
         when(clienteRepository.findAllById(anyCollection())).thenReturn(List.of());
         assertThat(montador.mensagem(1L, m).cliente()).isNull();
     }
+
+    @Test
+    void mensagemFixadaQueALimpezaEscondeu_naoApareceParaQuemLimpou() {
+        br.com.someli.chat.domain.ChatConversa c = new br.com.someli.chat.domain.ChatConversa();
+        c.setId(10L);
+        c.setTipo(br.com.someli.chat.domain.TipoConversa.DIRETA);
+        c.setMensagemFixadaId(100L);
+        ChatMensagem fixada = new ChatMensagem();
+        fixada.setId(100L);
+        fixada.setConversaId(10L);
+        fixada.setRemetenteId(2L);
+        fixada.setTexto("prazo");
+        when(mensagemRepository.findById(100L)).thenReturn(java.util.Optional.of(fixada));
+        br.com.someli.chat.domain.ChatParticipante minha =
+                new br.com.someli.chat.domain.ChatParticipante(10L, 1L, br.com.someli.chat.domain.ChatParticipante.MEMBRO);
+        br.com.someli.chat.domain.ChatParticipante dele =
+                new br.com.someli.chat.domain.ChatParticipante(10L, 2L, br.com.someli.chat.domain.ChatParticipante.MEMBRO);
+
+        assertThat(montador.conversa(c, List.of(minha, dele), java.util.Map.of(), null, 0, null, minha).mensagemFixada())
+                .isNotNull();
+        minha.setLimpaAteId(100L);
+        assertThat(montador.conversa(c, List.of(minha, dele), java.util.Map.of(), null, 0, null, minha).mensagemFixada())
+                .isNull();
+    }
 }

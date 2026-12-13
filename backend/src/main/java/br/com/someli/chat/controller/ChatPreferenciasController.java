@@ -5,6 +5,7 @@ import br.com.someli.chat.dto.ChatPreferenciasDTO;
 import br.com.someli.chat.dto.ChatPreviaLinkDTO;
 import br.com.someli.chat.dto.FixarMensagemRequest;
 import br.com.someli.chat.dto.PreferenciasConversaRequest;
+import br.com.someli.chat.service.ChatLimpezaService;
 import br.com.someli.chat.service.ChatPreferenciasService;
 import br.com.someli.chat.service.ChatPreviaLinkService;
 import br.com.someli.exception.RegraNegocioException;
@@ -22,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.Map;
 
-/** Silenciar, fixar, arquivar, mensagem fixada, favoritas e prévia de link. Autorização nos services. */
+/** Silenciar, fixar, arquivar, limpar, apagar, mensagem fixada, favoritas e prévia de link. Autorização nos services. */
 @RestController
 @RequestMapping("/chat")
 public class ChatPreferenciasController {
@@ -31,11 +32,28 @@ public class ChatPreferenciasController {
 
     private final ChatPreferenciasService preferenciasService;
     private final ChatPreviaLinkService previaLinkService;
+    private final ChatLimpezaService limpezaService;
 
     public ChatPreferenciasController(ChatPreferenciasService preferenciasService,
-                                      ChatPreviaLinkService previaLinkService) {
+                                      ChatPreviaLinkService previaLinkService,
+                                      ChatLimpezaService limpezaService) {
         this.preferenciasService = preferenciasService;
         this.previaLinkService = previaLinkService;
+        this.limpezaService = limpezaService;
+    }
+
+    /** Limpar conversa: esconde o histórico só para mim; a conversa continua na lista. */
+    @PostMapping("/conversas/{id}/limpar")
+    public ResponseEntity<Void> limpar(@PathVariable Long id) {
+        limpezaService.limpar(id, false);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Apagar conversa: limpa e tira da minha lista até chegar mensagem nova. Os outros continuam vendo tudo. */
+    @PostMapping("/conversas/{id}/apagar")
+    public ResponseEntity<Void> apagar(@PathVariable Long id) {
+        limpezaService.limpar(id, true);
+        return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/conversas/{id}/preferencias")

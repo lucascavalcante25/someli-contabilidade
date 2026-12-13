@@ -12,7 +12,7 @@ Chat entre os usuários internos do escritório (o portal do cliente não tem ac
 | 4 | Cartão de cliente, citação com #, Conversas na ficha, documento da aba Docs | Pronta, falta subir |
 | 5 | Som, título da aba, notificação do navegador, silenciar, menções com @, fixar/arquivar conversa, fixar e favoritar mensagem, prévia de link | Pronta, falta subir |
 
-Migrations: V43 (fase 1), V44 (fase 3) e V45 (fase 5). A fase 4 usa colunas que a V43 já criou.
+Migrations: V43 (fase 1), V44 (fase 3), V45 (fase 5) e V46 (limpar e apagar conversa). A fase 4 usa colunas que a V43 já criou.
 
 Fora do escopo: ligação de voz e vídeo, status (stories), localização, contatos e mensagens temporárias. Próximo passo anotado: push com o app fechado.
 
@@ -83,8 +83,22 @@ Conferir: `curl -i --http1.1 -H "Connection: Upgrade" -H "Upgrade: websocket" -H
 - **Mensagem fixada (fase 5):** uma por conversa, para todos os participantes. Qualquer participante fixa ou desafixa. Mensagem apagada sai do topo.
 - **Favoritas (fase 5):** estrela em qualquer mensagem; só quem marcou vê. Lista em "Favoritas", com até 200 mensagens das conversas de que a pessoa ainda participa.
 - **Prévia de link (fase 5):** o servidor busca título, descrição e nome do site do primeiro link da mensagem; o navegador não fala com o site e nenhuma imagem de terceiros é carregada. Contra SSRF: só http/https nas portas 80 e 443, sem usuário na URL, todo endereço resolvido precisa ser público (rede interna, loopback, link-local, CGNAT e metadados de nuvem são recusados), cada redirecionamento é conferido de novo (até 3), lê no máximo 256 KB em até 4 s. Limite de `app.chat.previas-por-minuto` (padrão 20) por pessoa e cache de 500 links. Risco que sobra: um DNS que troca de endereço entre a checagem e a conexão (DNS rebinding); o impacto fica limitado a ler o título de uma página.
+- **Limpar e apagar conversa:** valem só para quem pede; nada é excluído do banco e os outros participantes continuam vendo tudo (o histórico fica no arquivo do chat, para o administrador). "Limpar" esconde as mensagens até a última e mantém a conversa na lista. "Apagar" também tira a conversa da lista e desfaz fixar e arquivar; se chegar mensagem nova, ela volta mostrando só o que veio depois. O escondido some também da busca, das favoritas, da galeria, da mensagem fixada e das "Conversas" da ficha do cliente, e para de contar como não lido. Pedem confirmação. Abrir de novo uma conversa 1 a 1 apagada a traz de volta, vazia.
 - **Usuário desativado:** as mensagens ficam e o nome aparece com "(inativo)".
 - **Logs:** nunca registram texto de mensagem, termo de busca, CPF/CNPJ ou nome de arquivo. A conexão recusada registra só o tipo do erro.
+
+## Arquivo do chat (só administrador)
+
+Tela **Arquivo do chat** (`/arquivo-chat`), liberada pela permissão sensível `CHAT_ARQUIVO_VER`, que a V46 dá só ao perfil ADMIN. Mostra todas as conversas do escritório, somente leitura, sem nenhum filtro de limpeza, e guarda na tabela `chat_historico`:
+
+- o texto anterior de cada edição;
+- o texto de mensagem apagada para todos (a conversa continua mostrando só "Mensagem apagada");
+- o arquivo de mensagem apagada: sai da conversa e da galeria, mas continua no disco (só a miniatura é apagada) e o administrador baixa pelo histórico;
+- quem limpou ou apagou a conversa para si, quando e até qual mensagem.
+
+Abrir uma conversa ou baixar um arquivo grava `CHAT_ARQUIVO_CONSULTAR` ou `CHAT_ARQUIVO_BAIXAR` no `audit_log`. Os arquivos do administrador saem sempre como download (`no-store`). Os diálogos de limpar e apagar avisam a equipe que o histórico fica guardado no arquivo do escritório.
+
+O tempo de guarda abaixo, quando ligado, apaga as mensagens antigas também para o administrador; os registros de `chat_historico` e os arquivos de mensagens apagadas ficam.
 
 ## Tempo de guarda
 
@@ -109,6 +123,12 @@ O log da limpeza registra só quantidades.
 | GET | `/chat/conversas/{id}/mensagens` | Histórico (`antesDe`, `depoisDe`, `limite`, `aoRedorDe`) |
 | POST | `/chat/conversas/{id}/mensagens` | Enviar (`texto`, `idEnvio`, `respostaAId`, `clienteId`, `mencoes`) |
 | PUT | `/chat/conversas/{id}/preferencias` | Silenciar (`OITO_HORAS`, `UMA_SEMANA`, `SEMPRE`, `NAO`), fixar e arquivar, só para mim |
+| POST | `/chat/conversas/{id}/limpar` | Limpar conversa, só para mim (204) |
+| POST | `/chat/conversas/{id}/apagar` | Apagar conversa, só para mim (204) |
+| GET | `/admin/chat/conversas` | Arquivo: todas as conversas (`busca`), só `CHAT_ARQUIVO_VER` |
+| GET | `/admin/chat/conversas/{id}` | Arquivo: histórico completo (`antesDe`), auditado |
+| GET | `/admin/chat/anexos/{id}` | Arquivo: baixar anexo da conversa, auditado |
+| GET | `/admin/chat/historico/{id}/arquivo` | Arquivo: baixar arquivo de mensagem apagada, auditado |
 | PUT | `/chat/conversas/{id}/mensagem-fixada` | Fixar mensagem no topo (`mensagemId`; nulo desafixa) |
 | POST | `/chat/conversas/{id}/documentos` | Enviar documento da aba Docs (`documentoId`, `idEnvio`, `legenda`) |
 | GET | `/chat/clientes/{clienteId}/mensagens` | "Conversas" da ficha do cliente |
@@ -131,4 +151,4 @@ O log da limpeza registra só quantidades.
 | DELETE | `/chat/grupos/{id}/participantes/{usuarioId}` | Remover |
 | POST | `/chat/grupos/{id}/sair` | Sair |
 
-Eventos na fila do usuário: `MENSAGEM_NOVA`, `MENSAGEM_ATUALIZADA`, `RECIBOS`, `LEITURA`, `DIGITANDO`, `PRESENCA`, `CONVERSA_ATUALIZADA`, `CONVERSA_REMOVIDA`, `CONVERSAS_MUDARAM`, `MENSAGEM_FIXADA` (todos da conversa) e `PREFERENCIAS` (só os outros aparelhos da mesma pessoa).
+Eventos na fila do usuário: `MENSAGEM_NOVA`, `MENSAGEM_ATUALIZADA`, `RECIBOS`, `LEITURA`, `DIGITANDO`, `PRESENCA`, `CONVERSA_ATUALIZADA`, `CONVERSA_REMOVIDA`, `CONVERSAS_MUDARAM`, `MENSAGEM_FIXADA` (todos da conversa), `CONVERSA_LIMPA` e `PREFERENCIAS` (só os outros aparelhos da mesma pessoa).

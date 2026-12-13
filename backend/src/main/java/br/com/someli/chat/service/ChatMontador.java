@@ -154,12 +154,12 @@ public class ChatMontador {
                 c.getFotoUrl() != null && !c.getFotoUrl().isBlank(), pessoas, ultima, naoLidas, primeiraNaoLida,
                 minha == null ? null : minha.getSilenciadoAte(), c.getUltimaMensagemEm(),
                 minha != null && minha.getFixadaEm() != null, minha != null && minha.getArquivadaEm() != null,
-                mensagemFixada(c, usuarios));
+                mensagemFixada(c, usuarios, minha));
     }
 
-    /** Prévia da mensagem fixada no topo; some se ela foi apagada. */
-    private ChatRespostaDTO mensagemFixada(ChatConversa c, Map<Long, Usuario> usuarios) {
-        if (c.getMensagemFixadaId() == null) {
+    /** Prévia da mensagem fixada no topo; some se ela foi apagada ou se a pessoa limpou a conversa depois. */
+    private ChatRespostaDTO mensagemFixada(ChatConversa c, Map<Long, Usuario> usuarios, ChatParticipante minha) {
+        if (c.getMensagemFixadaId() == null || (minha != null && !minha.ve(c.getMensagemFixadaId()))) {
             return null;
         }
         ChatMensagem m = mensagemRepository.findById(c.getMensagemFixadaId()).orElse(null);

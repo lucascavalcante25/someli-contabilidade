@@ -45,6 +45,8 @@ public final class PermissaoCodigo {
     public static final String SIMULADOR_RTC_USAR = "SIMULADOR_RTC_USAR";
     /** Usar o chat interno do escritório (todos os perfis internos por padrão). */
     public static final String CHAT_USAR = "CHAT_USAR";
+    /** Sensível: ler o arquivo do chat (conversas limpas ou apagadas, textos editados, arquivos apagados). */
+    public static final String CHAT_ARQUIVO_VER = "CHAT_ARQUIVO_VER";
     public static final String ALCADA_GLOBAL = "ALCADA_GLOBAL";
     public static final String ALCADA_SETOR = "ALCADA_SETOR";
     public static final String VISAO_GERENCIAL = "VISAO_GERENCIAL";

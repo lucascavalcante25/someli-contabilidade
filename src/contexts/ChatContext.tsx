@@ -53,6 +53,8 @@ interface ChatContextType {
     mencoes?: number[]) => Promise<void>;
   /** Silenciar, fixar e arquivar a conversa (só para mim). */
   preferencias: (conversaId: number, p: { silenciar?: OpcaoSilenciar; fixada?: boolean; arquivada?: boolean }) => Promise<void>;
+  /** Só para mim: limpar esconde o histórico; apagar também tira a conversa da lista. */
+  limparConversa: (conversaId: number, apagar: boolean) => Promise<void>;
   /** Mensagem no topo da conversa, para todos; null desafixa. */
   fixarMensagem: (conversaId: number, mensagemId: number | null) => Promise<void>;
   favoritas: Set<number>;
@@ -199,6 +201,12 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       case 'PREFERENCIAS':
         dispatch({ tipo: 'PREFERENCIAS', preferencias: e.dados as ChatPreferencias });
         break;
+      case 'CONVERSA_LIMPA': {
+        const d = e.dados as { conversaId: number; apagada: boolean };
+        if (d.apagada && abertaRef.current.id === d.conversaId) setConversaAbertaId(null);
+        dispatch({ tipo: 'CONVERSA_LIMPA', conversaId: d.conversaId, apagada: d.apagada });
+        break;
+      }
       case 'CONVERSA_REMOVIDA': {
         const d = e.dados as { conversaId: number };
         if (abertaRef.current.id === d.conversaId) setConversaAbertaId(null);
@@ -417,6 +425,12 @@ const mandar = useCallback(async (conversaId: number, texto: string, idEnvio: st
     await mandar(conversaId, texto, idEnvio, respondendo?.id, cliente?.id, mencoes);
   }, [euId, user, mandar, carregarMensagens]);
 
+  const limparConversa = useCallback(async (conversaId: number, apagar: boolean) => {
+    await chatApi.limparConversa(conversaId, apagar);
+    if (apagar && abertaRef.current.id === conversaId) setConversaAbertaId(null);
+    dispatch({ tipo: 'CONVERSA_LIMPA', conversaId, apagada: apagar });
+  }, []);
+
   const preferencias = useCallback(async (conversaId: number, p: { silenciar?: OpcaoSilenciar; fixada?: boolean; arquivada?: boolean }) => {
     dispatch({ tipo: 'PREFERENCIAS', preferencias: await chatApi.preferencias(conversaId, p) });
   }, []);
@@ -600,12 +614,13 @@ const mandar = useCallback(async (conversaId: number, texto: string, idEnvio: st
     atualizarPresenca,
     recarregar,
     preferencias,
+    limparConversa,
     fixarMensagem,
     favoritas,
     favoritar,
     permissaoAvisos: avisos.permissao,
     pedirPermissaoAvisos: avisos.pedirPermissao,
-  }), [avisos.permissao, avisos.pedirPermissao, preferencias, fixarMensagem, favoritas, favoritar, habilitado, estado, usuarios, minhaPresenca, conexao, carregando, erro, painelAberto, conversaAbertaId,
+  }), [avisos.permissao, avisos.pedirPermissao, preferencias, limparConversa, fixarMensagem, favoritas, favoritar, habilitado, estado, usuarios, minhaPresenca, conexao, carregando, erro, painelAberto, conversaAbertaId,
     abrirConversa, fecharConversa, conversarCom, carregarMensagens, carregarAntigas, enviar, enviarAnexo, progresso, reagir, editar, apagar,
     encaminhar, irParaMensagem, carregarNovas, alvo, aplicarConversa, removerConversa, tentarDeNovo, marcarLida,
     avisarDigitando, atualizarPresenca, recarregar]);

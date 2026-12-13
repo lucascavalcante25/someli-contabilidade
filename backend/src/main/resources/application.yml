@@ -73,6 +73,16 @@ nfse:
     agendamento-ativo: ${NFSE_ADN_AGENDAMENTO:false}
     cron: ${NFSE_ADN_CRON:0 17 * * * *}
 
+nfe:
+  distribuicao:
+    # NF-e de entrada (NFeDistribuicaoDFe do Ambiente Nacional, NT 2014.002). Só resumo, sem ciência.
+    # Homologação: https://hom1.nfe.fazenda.gov.br/NFeDistribuicaoDFe/NFeDistribuicaoDFe.asmx e ambiente 2.
+    url: ${NFE_DISTRIBUICAO_URL:https://www1.nfe.fazenda.gov.br/NFeDistribuicaoDFe/NFeDistribuicaoDFe.asmx}
+    ambiente: ${NFE_DISTRIBUICAO_AMBIENTE:1}
+    # Job de hora em hora (desligado por padrão; a busca manual pela tela funciona mesmo desligado).
+    agendamento-ativo: ${NFE_DISTRIBUICAO_AGENDAMENTO:false}
+    cron: ${NFE_DISTRIBUICAO_CRON:0 37 * * * *}
+
 integra-contador:
   enabled: false
   consumer-key: ${INTEGRA_CONSUMER_KEY:}

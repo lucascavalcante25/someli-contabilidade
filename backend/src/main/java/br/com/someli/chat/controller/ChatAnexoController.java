@@ -61,18 +61,23 @@ public class ChatAnexoController {
     @GetMapping("/chat/anexos/{id}")
     public ResponseEntity<Resource> baixar(@PathVariable Long id,
                                            @RequestParam(defaultValue = "false") boolean miniatura) {
-        ChatAnexoService.Download d = anexos.baixar(id, miniatura);
+        return arquivo(anexos.baixar(id, miniatura), CacheControl.maxAge(Duration.ofDays(7)).cachePrivate());
+    }
+
+    /** Resposta de arquivo com cabeçalhos seguros; usada também pelo arquivo do chat do administrador. */
+    static ResponseEntity<Resource> arquivo(ChatAnexoService.Download d, CacheControl cache) {
         // Nome já limpo no envio; tira de novo aspas e quebras de linha para não quebrar o cabeçalho.
-        String nome = d.nome().replaceAll("[\\r\\n\"\\\\]", "_");
+        String nome = d.nome() == null ? "arquivo" : d.nome().replaceAll("[\\r\\n\"\\\\]", "_");
         ContentDisposition disposicao = (d.inline() ? ContentDisposition.inline() : ContentDisposition.attachment())
                 .filename(nome, StandardCharsets.UTF_8)
                 .build();
+        String tipo = d.tipo() == null ? MediaType.APPLICATION_OCTET_STREAM_VALUE : d.tipo();
         return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(d.tipo()))
+                .contentType(MediaType.parseMediaType(tipo))
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposicao.toString())
                 .header("X-Content-Type-Options", "nosniff")
                 .header("Content-Security-Policy", "default-src 'none'; sandbox")
-                .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePrivate())
+                .cacheControl(cache)
                 .body(new FileSystemResource(d.arquivo()));
     }
 }

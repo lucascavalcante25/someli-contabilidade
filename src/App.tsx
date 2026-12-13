@@ -16,6 +16,7 @@ import Financeiro from "./pages/Financeiro";
 import Despesas from "./pages/Despesas";
 import ObrigacoesTipos from "./pages/ObrigacoesTipos";
 import Usuarios from "./pages/Usuarios";
+import ChatArquivo from "./pages/ChatArquivo";
 import Configuracoes from "./pages/Configuracoes";
 import Consultas from "./pages/Consultas";
 import EnviarDocumento from "./pages/EnviarDocumento";
@@ -50,6 +51,7 @@ const App = () => (
               <Route path="/painel-mensal-v2" element={<Navigate to="/painel-mensal" replace />} />
               <Route path="/obrigacoes-tipos" element={<PermissionRoute module="OBRIGACOES_TIPOS"><ObrigacoesTipos /></PermissionRoute>} />
               <Route path="/usuarios" element={<PermissionRoute module="USUARIOS"><Usuarios /></PermissionRoute>} />
+              <Route path="/arquivo-chat" element={<PermissionRoute module="CHAT_ARQUIVO"><ChatArquivo /></PermissionRoute>} />
               <Route path="/configuracoes" element={<Configuracoes />} />
             </Route>
             <Route path="*" element={<NotFound />} />

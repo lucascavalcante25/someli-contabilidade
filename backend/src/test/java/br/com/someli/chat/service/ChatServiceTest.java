@@ -430,4 +430,114 @@ class ChatServiceTest {
         verify(mensagemRepository).save(salva.capture());
         assertThat(salva.getValue().getMencoes()).isNull();
     }
+
+    // ---------------------------------------------------------------- limpar / apagar conversa (só para mim)
+
+    private ChatParticipante limpaAte(Long conversaId, Long ateId, boolean escondida) {
+        ChatParticipante p = new ChatParticipante(conversaId, 1L, ChatParticipante.MEMBRO);
+        p.setLimpaAteId(ateId);
+        p.setEscondida(escondida);
+        return p;
+    }
+
+    @Test
+    void historico_depoisDeLimpar_soTrazOQueChegouDepois() {
+        when(acesso.exigirParticipante(10L, 1L)).thenReturn(limpaAte(10L, 500L, false));
+        when(mensagemRepository.findByConversaIdAndIdGreaterThanOrderByIdDesc(eq(10L), eq(500L), any()))
+                .thenReturn(List.of(msg(501L, 2L, "nova")));
+        when(reciboRepository.findByUsuarioIdAndMensagemIdInAndEntregueEmIsNull(eq(1L), anyList())).thenReturn(List.of());
+
+        assertThat(service.historico(10L, null, null, 30)).extracting(ChatMensagemDTO::id).containsExactly(501L);
+        verify(mensagemRepository, never()).findByConversaIdOrderByIdDesc(anyLong(), any());
+    }
+
+    @Test
+    void historico_rolandoParaCimaDepoisDeLimpar_naoPassaDoPontoLimpo() {
+        when(acesso.exigirParticipante(10L, 1L)).thenReturn(limpaAte(10L, 500L, false));
+        when(mensagemRepository.findByConversaIdAndIdGreaterThanAndIdLessThanOrderByIdDesc(eq(10L), eq(500L), eq(520L), any()))
+                .thenReturn(List.of(msg(510L, 2L, "nova")));
+        when(reciboRepository.findByUsuarioIdAndMensagemIdInAndEntregueEmIsNull(eq(1L), anyList())).thenReturn(List.of());
+
+        assertThat(service.historico(10L, 520L, null, 30)).extracting(ChatMensagemDTO::id).containsExactly(510L);
+    }
+
+    @Test
+    void historico_aoRedor_escondeOQueFoiLimpo() {
+        when(acesso.exigirParticipante(10L, 1L)).thenReturn(limpaAte(10L, 400L, false));
+        when(mensagemRepository.findByConversaIdAndIdLessThanEqualOrderByIdDesc(eq(10L), eq(401L), any()))
+                .thenReturn(List.of(msg(401L, 2L, "alvo"), msg(400L, 2L, "limpa")));
+        when(mensagemRepository.findByConversaIdAndIdGreaterThanOrderByIdAsc(eq(10L), eq(401L), any())).thenReturn(List.of());
+        when(reciboRepository.findByUsuarioIdAndMensagemIdInAndEntregueEmIsNull(eq(1L), anyList())).thenReturn(List.of());
+
+        assertThat(service.historicoAoRedor(10L, 401L)).extracting(ChatMensagemDTO::id).containsExactly(401L);
+    }
+
+    @Test
+    void buscar_naoAchaMensagensLimpas() {
+        when(participanteRepository.findByUsuarioIdAndSaiuEmIsNull(1L)).thenReturn(List.of(limpaAte(10L, 400L, false)));
+        when(mensagemRepository.buscar(anyCollection(), any(), any()))
+                .thenReturn(List.of(msg(401L, 2L, "boleto novo"), msg(400L, 2L, "boleto velho")));
+
+        assertThat(service.buscar("boleto", null)).extracting(ChatMensagemDTO::id).containsExactly(401L);
+    }
+
+    @Test
+    void mensagensDoCliente_naoMostraMensagensLimpas() {
+        when(participanteRepository.findByUsuarioIdAndSaiuEmIsNull(1L)).thenReturn(List.of(limpaAte(10L, 400L, false)));
+        when(mensagemRepository.doCliente(eq(7L), anyCollection(), any()))
+                .thenReturn(List.of(msg(401L, 2L, "nova"), msg(399L, 2L, "velha")));
+
+        assertThat(service.mensagensDoCliente(7L)).extracting(ChatMensagemDTO::id).containsExactly(401L);
+    }
+
+    @Test
+    void listarConversas_apagadaSaiDaLista_eVoltaQuandoChegaMensagemNova() {
+        ChatConversa c10 = conversa(10L);
+        ChatConversa c11 = conversa(11L);
+        when(participanteRepository.findByUsuarioIdAndSaiuEmIsNull(1L))
+                .thenReturn(List.of(limpaAte(10L, 500L, true), limpaAte(11L, 500L, true)));
+        when(conversaRepository.findAllById(anyCollection())).thenReturn(List.of(c10, c11));
+        ChatMensagem velha = msg(500L, 2L, "velha");
+        ChatMensagem nova = msg(600L, 2L, "nova");
+        nova.setConversaId(11L);
+        when(mensagemRepository.findUltimasPorConversa(anyCollection())).thenReturn(List.of(velha, nova));
+
+        List<ChatConversaDTO> lista = service.listarConversas();
+
+        assertThat(lista).extracting(ChatConversaDTO::id).containsExactly(11L);
+        assertThat(lista.get(0).ultimaMensagem().id()).isEqualTo(600L);
+    }
+
+    @Test
+    void listarConversas_limpaContinuaNaLista_semAUltimaMensagem() {
+        when(participanteRepository.findByUsuarioIdAndSaiuEmIsNull(1L)).thenReturn(List.of(limpaAte(10L, 500L, false)));
+        when(conversaRepository.findAllById(anyCollection())).thenReturn(List.of(conversa(10L)));
+        when(mensagemRepository.findUltimasPorConversa(anyCollection())).thenReturn(List.of(msg(500L, 2L, "velha")));
+
+        List<ChatConversaDTO> lista = service.listarConversas();
+
+        assertThat(lista).extracting(ChatConversaDTO::id).containsExactly(10L);
+        assertThat(lista.get(0).ultimaMensagem()).isNull();
+    }
+
+    @Test
+    void abrirDireta_deUmaConversaApagada_aTrazDeVoltaParaALista() {
+        ChatConversa existente = conversa(10L);
+        when(usuarioRepository.findById(2L)).thenReturn(Optional.of(bruno));
+        when(conversaRepository.findByChaveDireta(any())).thenReturn(Optional.of(existente));
+        ChatParticipante minha = limpaAte(10L, 500L, true);
+        when(participanteRepository.findByConversaIdAndUsuarioIdAndSaiuEmIsNull(10L, 1L)).thenReturn(Optional.of(minha));
+
+        service.abrirDireta(2L);
+
+        assertThat(minha.isEscondida()).isFalse();
+        verify(participanteRepository).save(minha);
+    }
+
+    private static ChatConversa conversa(Long id) {
+        ChatConversa c = new ChatConversa();
+        c.setId(id);
+        c.setTipo(TipoConversa.DIRETA);
+        return c;
+    }
 }

@@ -52,6 +52,7 @@ public class ChatAnexoService {
     private final ChatRateLimiter rateLimiter;
     private final ClienteDocumentoRepository documentoRepository;
     private final ClienteDocumentoService documentoService;
+    private final ChatHistoricoRegistro historico;
     private final Clock clock;
 
     public ChatAnexoService(ChatAcesso acesso,
@@ -63,6 +64,7 @@ public class ChatAnexoService {
                             ChatRateLimiter rateLimiter,
                             ClienteDocumentoRepository documentoRepository,
                             ClienteDocumentoService documentoService,
+                            ChatHistoricoRegistro historico,
                             Clock clock) {
         this.acesso = acesso;
         this.mensagemRepository = mensagemRepository;
@@ -73,6 +75,7 @@ public class ChatAnexoService {
         this.rateLimiter = rateLimiter;
         this.documentoRepository = documentoRepository;
         this.documentoService = documentoService;
+        this.historico = historico;
         this.clock = clock;
     }
 
@@ -186,20 +189,26 @@ public class ChatAnexoService {
     @Transactional(readOnly = true)
     public List<ChatAnexoDTO> galeria(Long conversaId) {
         Usuario eu = acesso.usuarioAtual();
-        acesso.exigirParticipante(conversaId, eu.getId());
+        var minha = acesso.exigirParticipante(conversaId, eu.getId());
         return anexoRepository.galeria(conversaId, PageRequest.of(0, LIMITE_GALERIA)).stream()
+                .filter(a -> minha == null || minha.ve(a.getMensagemId()))
                 .map(ChatMontador::anexoDTO)
                 .toList();
     }
 
     /** Mensagem apagada para todos: o arquivo sai do disco (depois do commit) e o registro do banco. */
+    /**
+     * Mensagem apagada para todos: o anexo sai da conversa e da galeria, mas o arquivo continua no
+     * disco, registrado no arquivo do chat. Só a miniatura, que é derivada, é apagada.
+     */
     public void aoApagar(ChatMensagem m) {
         List<ChatAnexo> anexos = anexoRepository.findByMensagemId(m.getId());
         if (anexos.isEmpty()) {
             return;
         }
+        anexos.forEach(a -> historico.anexoApagado(a, m.getRemetenteId()));
         anexoRepository.deleteAll(anexos);
-        depoisDoCommit(() -> anexos.forEach(a -> arquivos.apagar(a.getConversaId(), a.getNomeGerado(), a.getMiniatura())));
+        depoisDoCommit(() -> anexos.forEach(a -> arquivos.apagar(a.getConversaId(), null, a.getMiniatura())));
     }
 
     /** Encaminhar: a mensagem nova ganha uma cópia própria do arquivo, na pasta da conversa de destino. */

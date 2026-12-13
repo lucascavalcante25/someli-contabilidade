@@ -45,6 +45,7 @@ class ChatPreferenciasControllerTest {
     @MockBean private UsuarioService usuarioService;
     @MockBean private ChatPreferenciasService preferenciasService;
     @MockBean private ChatPreviaLinkService previaLinkService;
+    @MockBean private br.com.someli.chat.service.ChatLimpezaService limpezaService;
 
     private List<RequestBuilder> todos() {
         return List.of(
@@ -53,7 +54,9 @@ class ChatPreferenciasControllerTest {
                 post("/chat/mensagens/5/favorita"),
                 get("/chat/favoritas"),
                 get("/chat/favoritas/ids"),
-                get("/chat/previa-link").param("url", "https://gov.br"));
+                get("/chat/previa-link").param("url", "https://gov.br"),
+                post("/chat/conversas/10/limpar"),
+                post("/chat/conversas/10/apagar"));
     }
 
     @Test
@@ -61,7 +64,7 @@ class ChatPreferenciasControllerTest {
         for (RequestBuilder r : todos()) {
             mockMvc.perform(r).andExpect(status().isForbidden());
         }
-        verifyNoInteractions(preferenciasService, previaLinkService);
+        verifyNoInteractions(preferenciasService, previaLinkService, limpezaService);
     }
 
     @Test
@@ -74,6 +77,7 @@ class ChatPreferenciasControllerTest {
         when(preferenciasService.favoritas()).thenThrow(negado);
         when(preferenciasService.idsFavoritas()).thenThrow(negado);
         when(previaLinkService.previa(any())).thenThrow(negado);
+        doThrow(negado).when(limpezaService).limpar(anyLong(), org.mockito.ArgumentMatchers.anyBoolean());
         for (RequestBuilder r : todos()) {
             mockMvc.perform(r).andExpect(status().isForbidden());
         }
@@ -129,5 +133,14 @@ class ChatPreferenciasControllerTest {
         mockMvc.perform(get("/chat/previa-link").param("url", "https://gov.br/" + "a".repeat(2100)))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(previaLinkService);
+    }
+
+    @Test
+    @WithMockUser
+    void limparEApagar_soParaMim_204() throws Exception {
+        mockMvc.perform(post("/chat/conversas/10/limpar")).andExpect(status().isNoContent());
+        verify(limpezaService).limpar(10L, false);
+        mockMvc.perform(post("/chat/conversas/10/apagar")).andExpect(status().isNoContent());
+        verify(limpezaService).limpar(10L, true);
     }
 }

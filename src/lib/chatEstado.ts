@@ -127,6 +127,7 @@ export type ChatAcao =
   | { tipo: 'MENSAGENS'; conversaId: number; mensagens: ChatMensagem[]; modo: 'recentes' | 'antigas' | 'novas' | 'contexto'; temMais: boolean; temMaisNovas?: boolean }
   | { tipo: 'MENSAGEM_ATUALIZADA'; mensagem: ChatMensagem }
   | { tipo: 'CONVERSA_REMOVIDA'; conversaId: number }
+  | { tipo: 'CONVERSA_LIMPA'; conversaId: number; apagada: boolean }
   | { tipo: 'PREFERENCIAS'; preferencias: ChatPreferencias }
   | { tipo: 'ENVIANDO'; mensagem: ChatMensagem }
   | { tipo: 'FALHOU'; conversaId: number; idEnvio: string }
@@ -223,6 +224,21 @@ export function chatReducer(s: ChatEstado, a: ChatAcao): ChatEstado {
       if (!atual) return s;
       const conversas = { ...s.conversas, [conversaId]: { ...atual, ...resto } };
       return { ...s, conversas, ordem: ordenar(conversas) };
+    }
+    case 'CONVERSA_LIMPA': {
+      // Só para mim: apagar tira da lista (volta quando chegar mensagem nova); limpar esvazia o histórico.
+      if (a.apagada) return chatReducer(s, { tipo: 'CONVERSA_REMOVIDA', conversaId: a.conversaId });
+      const conversa = s.conversas[a.conversaId];
+      const conversas = conversa
+        ? { ...s.conversas, [a.conversaId]: { ...conversa, ultimaMensagem: null, naoLidas: 0, primeiraNaoLidaId: null, mensagemFixada: null } }
+        : s.conversas;
+      return {
+        ...s,
+        conversas,
+        mensagens: { ...s.mensagens, [a.conversaId]: [] },
+        temMais: { ...s.temMais, [a.conversaId]: false },
+        temMaisNovas: { ...s.temMaisNovas, [a.conversaId]: false },
+      };
     }
     case 'CONVERSA_REMOVIDA': {
       const conversas = { ...s.conversas };

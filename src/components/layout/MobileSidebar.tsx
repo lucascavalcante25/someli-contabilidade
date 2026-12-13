@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Search, Users, DollarSign, Receipt, UserCog, ClipboardList, CalendarCheck, Calculator } from 'lucide-react';
+import { LayoutDashboard, Search, Users, DollarSign, Receipt, UserCog, ClipboardList, CalendarCheck, Calculator, Archive } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import BrandLogo from '@/components/BrandLogo';
@@ -15,6 +15,7 @@ const menuItems = [
   { label: 'Painel do mês', icon: CalendarCheck, path: '/painel-mensal', module: 'OBRIGACOES' },
   { label: 'Tipos de Obrigação', icon: ClipboardList, path: '/obrigacoes-tipos', module: 'OBRIGACOES_TIPOS' },
   { label: 'Usuários', icon: UserCog, path: '/usuarios', module: 'USUARIOS' },
+  { label: 'Arquivo do chat', icon: Archive, path: '/arquivo-chat', module: 'CHAT_ARQUIVO' },
 ];
 
 interface MobileSidebarProps {

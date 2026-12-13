@@ -202,7 +202,7 @@ class ChatPreferenciasServiceTest {
         when(participanteRepository.findByUsuarioIdAndSaiuEmIsNull(1L)).thenReturn(List.of(minha));
         when(favoritaRepository.mensagensDoUsuario(eq(1L), any(), any())).thenReturn(List.of(msg(50L, 10L)));
         service.favoritas();
-        verify(favoritaRepository).mensagensDoUsuario(eq(1L), eq(List.of(10L)), any());
+        verify(favoritaRepository).mensagensDoUsuario(eq(1L), org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 1 && ids.contains(10L)), any());
         verify(montador).mensagens(eq(1L), any());
     }
 
@@ -212,5 +212,21 @@ class ChatPreferenciasServiceTest {
         assertThat(service.favoritas()).isEmpty();
         assertThat(service.idsFavoritas()).isEmpty();
         verify(favoritaRepository, never()).idsDoUsuario(anyLong(), any());
+    }
+
+    @Test
+    void favoritas_deMensagensLimpas_naoAparecem() {
+        minha.setLimpaAteId(50L);
+        when(participanteRepository.findByUsuarioIdAndSaiuEmIsNull(1L)).thenReturn(List.of(minha));
+        when(favoritaRepository.mensagensDoUsuario(eq(1L), any(), any())).thenReturn(List.of(msg(51L, 10L), msg(50L, 10L)));
+        when(favoritaRepository.idsDoUsuario(eq(1L), any())).thenReturn(List.of(51L, 50L));
+
+        service.favoritas();
+
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<List<br.com.someli.chat.domain.ChatMensagem>> lista =
+                org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(montador).mensagens(eq(1L), lista.capture());
+        assertThat(lista.getValue()).extracting(br.com.someli.chat.domain.ChatMensagem::getId).containsExactly(51L);
     }
 }

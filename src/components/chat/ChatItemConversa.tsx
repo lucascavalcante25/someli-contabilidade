@@ -9,7 +9,7 @@ import ChatChecks from './ChatChecks';
 import ChatOpcoesConversa from './ChatOpcoesConversa';
 
 export default function ChatItemConversa({ c, euId, onAbrir }: { c: ChatConversa; euId?: number; onAbrir: () => void }) {
-  const { estado, preferencias } = useChat();
+  const { estado, preferencias, limparConversa } = useChat();
   const ehGrupo = c.tipo === 'GRUPO';
   const outro = ehGrupo ? undefined : outroParticipante(c, euId);
   const presenca = outro ? estado.presencas[outro.usuarioId] : undefined;
@@ -59,7 +59,7 @@ export default function ChatItemConversa({ c, euId, onAbrir }: { c: ChatConversa
           </span>
         </span>
       </button>
-      <ChatOpcoesConversa c={c} titulo={titulo} onPreferencias={preferencias}
+      <ChatOpcoesConversa c={c} titulo={titulo} onPreferencias={preferencias} onLimpar={limparConversa}
         className="absolute right-1 top-1/2 -translate-y-1/2 opacity-100 md:opacity-0 md:focus-visible:opacity-100 md:group-hover:opacity-100 data-[state=open]:opacity-100" />
     </li>
   );
